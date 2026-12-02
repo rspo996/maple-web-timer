@@ -8,7 +8,7 @@ import {pulse,renderWatch,setNote} from './watch.js';
 import {planGroup} from '../core/alerts-core.js';
 import {newState,ocrBuffTimer,ocrSevenSeg} from '../core/detect-core.js';
 import {KINDS,isPresetMode,sayName} from '../core/kinds.js';
-import {bandMask,diamondMask,matchTemplate,matchTemplateTop,prepTemplate,toGray} from '../core/match.js';
+import {bandMask,diamondMask,matchTemplate,matchTemplateTop,prepTemplate,skipMask,toGray} from '../core/match.js';
 import {nearRect,pickScale,proposals,scanSlice,sweepScales} from '../core/scan.js';
 import {scratch} from '../core/scratch.js';
 import {createSlowWatch} from '../core/slow-watch.js';
@@ -23,16 +23,17 @@ export function scaleFor(tw,th){ return Math.min(1,Math.max(0.25,14/Math.min(tw,
 // band([lo,hi])를 주면 그 가운데 행 띠를 빼고 비교하는 템플릿을 만들고, 축소 검색 뒤 다시 잴 원본 크기 템플릿(full)도 같이 만든다.
 // 아이콘의 shape가 'diamond'(내장 룬)면 마름모 안쪽만 비교한다(모서리의 미니맵 배경은 맵마다 다름)
 export function loadTpl(t,band){
-  const s=t.s||1, key=t.url+"@"+s+(band?"#"+band.join(","):"")+(t.shape?"#"+t.shape:""); const ca=tplCache[key]; if(ca) return ca.ready?ca:null;
+  const sk=t.skip||null, s=t.s||1, key=t.url+"@"+s+(band?"#"+band.join(","):"")+(t.shape?"#"+t.shape:"")+(sk?"#"+JSON.stringify(sk):""); const ca=tplCache[key]; if(ca) return ca.ready?ca:null;
   const ent={ready:false}; tplCache[key]=ent;
   const img=new Image(); img.onload=()=>{
     const m=t.crop||0, iw=img.width-2*m, ih=img.height-2*m;
     const draw=(w,h)=>{ const {work,wctx}=scratch(); work.width=w; work.height=h; wctx.fillStyle="#000"; wctx.fillRect(0,0,w,h); wctx.drawImage(img,m,m,iw,ih,0,0,w,h); return toGray(wctx.getImageData(0,0,w,h).data,w*h); };
-    const maskOf=(w,h)=>t.shape==='diamond'?diamondMask(w,h):band?bandMask(w,h,band[0],band[1]):undefined;
+    // skip(재획 아이콘): 아이콘 크기 비율 사각형 [x0,y0,x1,y1]들을 빼고 비교한다. band가 있으면 그 띠도 함께 뺀다
+    const maskOf=(w,h)=>t.shape==='diamond'?diamondMask(w,h):sk?skipMask(w,h,band?[[0,band[0],1,band[1]],...sk]:sk):band?bandMask(w,h,band[0],band[1]):undefined;
     const k=scaleFor(iw*s,ih*s), w=Math.max(4,Math.round(iw*s*k)), h=Math.max(4,Math.round(ih*s*k));
     const gray=draw(w,h);   // 원본 회색값도 보관(설치기의 밝기 비, 묶음 4 스펙 15-1)
     let full=null;
-    if(band&&k<1){ const fw=Math.max(4,Math.round(iw*s)), fh=Math.max(4,Math.round(ih*s)); full=prepTemplate(draw(fw,fh),fw,fh,maskOf(fw,fh)); }
+    if((band||sk)&&k<1){ const fw=Math.max(4,Math.round(iw*s)), fh=Math.max(4,Math.round(ih*s)); full=prepTemplate(draw(fw,fh),fw,fh,maskOf(fw,fh)); }
     Object.assign(ent,{k,m:m*s,ready:true,gray,full},prepTemplate(gray,w,h,maskOf(w,h)));
   }; img.src=t.url; return null;
 }
@@ -68,17 +69,18 @@ function measureIn(source,c,tp,r,P,t){
   const at=m=>{ let score=m.score, x=r.x+m.x/tp.k, y=r.y+m.y/tp.k;
     if(tp.full){ const f=refineAt(source,tp.full,x,y,Math.ceil(1/tp.k)+1); if(f){ score=f.score; x=f.x; y=f.y; } }
     return {score,t:c,pos:{x:x-tp.m,y:y-tp.m,w:c.w*(c.s||1),h:c.h*(c.s||1)}}; };
-  const fill=P&&!t.tpl&&P.fill;
+  // 색 확인은 아이콘마다 정할 수 있다(재획: 재획비·경쿠, 묶음 8). 없으면 내장 세트의 값
+  const fill=!t.tpl&&(c.fill||(P&&P.fill)), fillPt=c.fillAt||(P&&P.fillAt)||null, fillOnly=c.fillOnly??(P&&P.fillOnly);
   if(!fill) return at(matchTemplate(gray,W,H,tp));
   // 내장 룬·솔 야누스: 무늬는 비슷해도 정해진 자리 색이 다르면 아니다. 회색 무늬 1등이 색에서 걸러져도 진짜를 놓치지 않게
   // 상위 FILL_TOP 자리를 보고, 색 확인을 통과한 자리 중 가장 높은 것을 쓴다(2026-11-15: 다른 버프 아이콘이 야누스보다 회색 무늬 점수가 높았다)
   // 줄인 화면에서도 색 확인 자리를 미리 보고, 그 색이 맞는 자리 상위 FILL_TOP개를 더 본다(2026-11-21: 회색 점수만으로는 야누스가 29등으로 밀렸다)
-  const [fx,fy]=P.fillAt||[0.5,0.5], ox=(c.w*(c.s||1)*fx-tp.m)*tp.k, oy=(c.h*(c.s||1)*fy-tp.m)*tp.k;
+  const [fx,fy]=fillPt||[0.5,0.5], ox=(c.w*(c.s||1)*fx-tp.m)*tp.k, oy=(c.h*(c.s||1)*fy-tp.m)*tp.k;
   const okSmall=(x,y)=>{ const px=Math.round(x+ox), py=Math.round(y+oy); if(px<0||py<0||px>=W||py>=H) return false; const i=(py*W+px)*4; return fill(rgba[i],rgba[i+1],rgba[i+2]); };
   let best=null, first=null;
-  for(const m of matchTemplateTop(gray,W,H,tp,FILL_TOP,okSmall,!!P.fillOnly)){   // fillOnly(룬): 색이 맞는 자리만 잰다
+  for(const m of matchTemplateTop(gray,W,H,tp,FILL_TOP,okSmall,!!fillOnly)){   // fillOnly(룬): 색이 맞는 자리만 잰다
     const o=at(m); if(!first) first=o;
-    if(fillAt(source,o.pos,fill,P.fillAt&&P.fillAt[0],P.fillAt&&P.fillAt[1])&&(!best||o.score>best.score)) best=o;
+    if(fillAt(source,o.pos,fill,fx,fy)&&(!best||o.score>best.score)) best=o;
   }
   return best||{...first,score:0};
 }
@@ -89,11 +91,13 @@ export function detectTemplate(t, source){
   if(t.tpl && t.frameW && (t.frameW!==frame.w||t.frameH!==frame.h)) return null;
   // 기본 아이콘은 UI 배율이 달라도 찾도록 여러 크기로 검색. 한 번 찾으면 그 크기부터 먼저 확인
   const P=t.preset&&PRESETS[t.preset];
-  const cands=t.tpl?[t.tpl]:P.icons.flatMap(p=>P.scales.map(s=>({...p,s})));
+  // 직접 등록한 아이콘도 종류가 마스크 후보 여럿으로 나눌 수 있다(재획: 10분 이상·미만, KINDS.hunt.tplVariants)
+  const K=KINDS[t.kind], cands=t.tpl?(K&&K.tplVariants?K.tplVariants(t.tpl):[t.tpl]):P.icons.flatMap(p=>P.scales.map(s=>({...p,s})));
   const st=stateOf(t.id), sweep=!t.tpl&&P&&P.sweep;
   // 기억한 후보. 크기 맞추기로 고른 크기는 검색 크기 목록에 없으므로 아이콘에 그 크기를 붙여 만든다
-  const remembered=()=>{ const p=sweep&&P.icons.find(p=>p.url===st.hit.url); return p?{...p,s:st.hit.s}:null; };
-  const hit=st.hit&&(cands.find(x=>x.url===st.hit.url&&x.s===st.hit.s)||remembered());
+  const ck=x=>x.url+'|'+(x.vid||'');   // 같은 그림을 다른 마스크로 쓰는 후보(vid)를 구분하는 키
+  const remembered=()=>{ const p=sweep&&P.icons.find(p=>ck(p)===st.hit.key); return p?{...p,s:st.hit.s}:null; };
+  const hit=st.hit&&(cands.find(x=>ck(x)===st.hit.key&&x.s===st.hit.s)||remembered());
   const band=KINDS[t.kind]&&KINDS[t.kind].timerBand||null;   // 버프: 남은 시간 숫자 띠를 빼고 비교
   // 1) 지난번에 찾은 후보를 그 자리 주변에서만 다시 잰다(넓게 찾는 것보다 수십 배 가볍다, core/scan.js).
   //    크기 맞추기를 아직 못 끝냈으면(템플릿 준비 중) 넓게 찾기로 넘어가 다시 맞춘다
@@ -102,7 +106,7 @@ export function detectTemplate(t, source){
     if(m&&m.score>=t.threshold){ st.hitPos=m.pos; return m; }
   }
   // 2) 넓게 찾기. 내장 아이콘에 scanStep이 있으면 후보를 틱마다 그 개수씩 돌아가며 본다(부스터)
-  const order=hit?[hit,...cands.filter(x=>!(x.url===hit.url&&x.s===hit.s))]:cands;
+  const order=hit?[hit,...cands.filter(x=>!(ck(x)===ck(hit)&&x.s===hit.s))]:cands;
   const step=!t.tpl&&P&&P.scanStep, sl=scanSlice(cands.length,st.scanAt||0,step); st.scanAt=sl.next;
   const list=step?sl.idx.map(i=>cands[i]):order;
   let best=null; const seen=[];
@@ -114,7 +118,7 @@ export function detectTemplate(t, source){
   }
   // 3) 크기 맞추기: 대략 찾은 자리 몇 곳에서 크기를 2%씩 바꿔 다시 잰다. 이미 맞춘 크기로 찾았으면 건너뛴다.
   //    기준값에 못 미친 후보(야누스가 없을 때 비슷한 다른 아이콘 등)는 SWEEP_GAP_MS에 한 번만 다시 해 본다
-  let tuned=!!(best&&st.hit&&st.hit.tuned&&best.t.url===st.hit.url&&best.t.s===st.hit.s);
+  let tuned=!!(best&&st.hit&&st.hit.tuned&&ck(best.t)===st.hit.key&&best.t.s===st.hit.s);
   if(sweep&&best&&!(tuned&&best.score>=t.threshold)){
     const now=Date.now();
     if(best.score>=t.threshold||now-(st.sweepAt||0)>=SWEEP_GAP_MS){
@@ -128,7 +132,7 @@ export function detectTemplate(t, source){
       if(allReady){ st.sweepAt=now; tuned=true; }
     }
   }
-  if(best&&best.score>=t.threshold){ st.hit={url:best.t.url,s:best.t.s,tuned}; st.hitPos=best.pos; }
+  if(best&&best.score>=t.threshold){ st.hit={key:ck(best.t),s:best.t.s,tuned}; st.hitPos=best.pos; }
   return best;
 }
 export const SWEEP_GAP_MS=2000;
