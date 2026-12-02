@@ -91,7 +91,7 @@ export function detectTemplate(t, source){
   if(t.tpl && t.frameW && (t.frameW!==frame.w||t.frameH!==frame.h)) return null;
   // 기본 아이콘은 UI 배율이 달라도 찾도록 여러 크기로 검색. 한 번 찾으면 그 크기부터 먼저 확인
   const P=t.preset&&PRESETS[t.preset];
-  // 직접 등록한 아이콘도 종류가 마스크 후보 여럿으로 나눌 수 있다(재획: 10분 이상·미만, KINDS.hunt.tplVariants)
+  // 직접 등록한 아이콘도 종류가 비교에서 뺄 자리를 붙인 후보로 바꿀 수 있다(재획: 숫자·배수·모서리를 뺀 마스크, KINDS.hunt.tplVariants)
   const K=KINDS[t.kind], cands=t.tpl?(K&&K.tplVariants?K.tplVariants(t.tpl):[t.tpl]):P.icons.flatMap(p=>P.scales.map(s=>({...p,s})));
   const st=stateOf(t.id), sweep=!t.tpl&&P&&P.sweep;
   // 기억한 후보. 크기 맞추기로 고른 크기는 검색 크기 목록에 없으므로 아이콘에 그 크기를 붙여 만든다
