@@ -9,12 +9,12 @@ import {clampInt,fmt} from './util.js';
 
 export const HUNT_UNREAD_HOLD_MS=10000;   // 남은 시간을 한 번도 못 읽은 채 안 보이면 마지막으로 본 뒤 이만큼 기다린 뒤 끝으로 본다(스펙 4.4)
 // 작은 흰 숫자(남은 분 m)로 남은 시간을 추정한다. 같은 값을 두 번 연속 읽어야 받아들이고, 지금 세는 값을 [m분, m+1분) 안으로 맞춘다
-// (메이플은 남은 분을 내림해 찍는다 [추정 → Task 7에서 확인]). 추정값(st.assumed)이라 노란 숫자를 확인하는 근거로 쓰지 않는다(stepCountdown).
+// (2026-12-02 실제 화면 공유 모든 프레임: 분은 올림한 남은 초를 60으로 나눠 내린 값이라 m은 남은 초 (60m-1, 60m+59]이다. 노란 9:59가 나올 때까지 10). 추정값(st.assumed)이라 노란 숫자를 확인하는 근거로 쓰지 않는다(stepCountdown).
 // 10분 이상 남았으므로 미리 알림을 다시 울릴 수 있게 한다
 export function stepMinutes(st,m,now){
   if(m==null) return;
   if(st.minCand!==m){ st.minCand=m; return; }
-  const lo=m*60, hi=(m+1)*60-1, est=st.remain!=null?st.remain-(now-st.remainAt)/1000:null;
+  const lo=m*60-1, hi=(m+1)*60-1, est=st.remain!=null?st.remain-(now-st.remainAt)/1000:null;
   st.remain=est==null?hi:Math.min(hi,Math.max(lo,est)); st.remainAt=now; st.assumed=true; st.cand=null;
   st.alertedPre=false; st.preMarkRemain=0;
 }
@@ -54,7 +54,7 @@ registerKind('hunt',{
     const icon=st.icon?`${st.icon} 아이콘`:'아이콘';
     if(st.remain==null) return {text:'켜짐',cls:'on',sub:st.held?'아이콘이 안 보여요 · 남은 시간을 몰라 10초 넘게 안 보이면 끝으로 봐요':`${icon} · 남은 시간 숫자를 아직 못 읽었어요`};
     const rem=st.remain-(now-st.remainAt)/1000;
-    if(st.assumed) return {text:`약 ${Math.max(0,Math.floor(rem/60))}분`,cls:'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 분으로 계속 세요':`${icon} · 작은 숫자로 분 단위만 알아요`};
+    if(st.assumed) return {text:`약 ${Math.max(0,Math.floor(Math.ceil(rem)/60))}분`,cls:'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 분으로 계속 세요':`${icon} · 작은 숫자로 분 단위만 알아요`};
     return {text:'남은 시간 '+fmt(rem),cls:rem<=t.p.leadSec?'alert':'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 시간으로 계속 세요':`${icon} · 숫자 ${st.lastText}`};
   },
   cardFields:()=>[leadField],

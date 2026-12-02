@@ -112,7 +112,7 @@ test('연결할 때 이미 켜져 있었어도(켜진 시각 모름) 미리 알�
   assert.deepEqual(h.run(110).map(e => e[0]), ['pre', 'end']);
 });
 
-test('stepMinutes: 같은 분을 두 번 읽어야 받아들이고, 남은 시간을 [m분, m+1분) 안으로 맞춘다', () => {
+test('stepMinutes: 같은 분을 두 번 읽어야 받아들이고, 남은 시간을 그 분의 범위(60m-1, 60m+59] 안으로 맞춘다', () => {
   const st = newState(); st.present = true; st.alertedPre = true;
   stepMinutes(st, 29, 0);
   assert.equal(st.remain, null);                                            // 한 번만 읽음
@@ -122,7 +122,7 @@ test('stepMinutes: 같은 분을 두 번 읽어야 받아들이고, 남은 시�
   stepMinutes(st, 28, 60_500); assert.deepEqual([st.remain, st.remainAt], [28 * 60 + 59, 60_500]);   // 1799-60=1739 → [1680, 1739] 안
   stepMinutes(st, null, 61_000); assert.equal(st.remainAt, 60_500);         // 못 읽으면 그대로
   stepMinutes(st, 29, 70_000); stepMinutes(st, 29, 70_500);
-  assert.equal(st.remain, 29 * 60);                                         // 1739-10=1729 < 1740 → 늘어남(새 비약)
+  assert.equal(st.remain, 29 * 60 - 1);                                     // 1739-10=1729 < 1739 → 늘어남(새 비약). 분 m은 남은 초 (60m-1, 60m+59]
 });
 
 test('직접 등록한 아이콘은 10분 이상(a)·미만(b) 두 마스크 후보로 찾는다', () => {
