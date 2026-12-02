@@ -1,4 +1,4 @@
-// 재획(묶음 8) 직접 등록: 내장 아이콘이 없는 동안 추가 → 영역·아이콘 드래그 → 켜짐 → 사라지면 10초 뒤 끝 알림
+// 재획(묶음 8) 직접 등록(내장 아이콘이 안 맞을 때의 대체): 추가 → 내장 아이콘으로는 무늬 아이콘을 못 찾음 → 카드의 "등록" → 영역·아이콘 드래그 → 켜짐 → 사라지면 10초 뒤 끝 알림
 const ROOT = "file://__ROOT__/tests/browser/";
 const { open, check, done, drag } = await import(ROOT + "prelude.mjs");
 const { page, ev, wait } = await open(taskSpace, { connect: true });
@@ -7,15 +7,18 @@ const banner = () => ev(() => document.querySelector("#banner").classList.contai
 const st = () => ev(() => { const t = store.targets.find(x => x.kind === "hunt"), c = document.querySelector(`#card-${t.id}`);
   return { status: c.querySelector("[data-s=status]").textContent, sub: c.querySelector("[data-s=sub]").textContent, spoken: __fake.spoken.slice() }; });
 
-// 1) 메뉴에 재획, 누르면 대상 생성 + 등록 배너
+// 1) 메뉴에 재획, 누르면 내장 아이콘(preset hunt)으로 대상 생성. 무늬 아이콘은 내장 아이콘이 아니라 못 찾는다 → 카드의 "등록"으로 직접 등록
 await page.click("#btnAdd");
 const menu = await ev(() => [...document.querySelectorAll("#addMenu button")].map(b => b.textContent));
 check("메뉴: 다른 알림에 재획 (재획비·경쿠)", menu.includes("재획 (재획비·경쿠)"), menu);
 await ev(() => [...document.querySelectorAll("#addMenu button")].find(b => b.textContent === "재획 (재획비·경쿠)").click());
-await wait(800);
-const t0 = await ev(() => store.targets.filter(x => x.kind === "hunt").map(x => x.name));
-check("추가: 대상 재획 1개", JSON.stringify(t0) === JSON.stringify(["재획"]), t0);
-check("추가: 영역 등록 배너", (await banner()) === "재획 ① 버프창 영역을 넉넉하게 드래그하세요", await banner());
+await wait(2500);
+const t0 = await ev(() => store.targets.filter(x => x.kind === "hunt").map(x => [x.name, x.preset]));
+check("추가: 대상 재획 1개, 내장 아이콘", JSON.stringify(t0) === JSON.stringify([["재획", "hunt"]]), t0);
+check("추가: 무늬 아이콘은 내장 아이콘으로 못 찾음", (await st()).status === "아직 못 찾음", await st());
+await ev(() => { const t = store.targets.find(x => x.kind === "hunt"); document.querySelector(`#card-${t.id} [data-a=register]`).click(); });
+await wait(500);
+check("등록: 영역 등록 배너", (await banner()) === "재획 ① 버프창 영역을 넉넉하게 드래그하세요", await banner());
 
 // 2) ① 영역 ② 아이콘 드래그
 await drag(page, 1080, 20, 1160, 100); await wait(500);
