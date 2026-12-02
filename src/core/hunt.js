@@ -7,6 +7,7 @@ import {KINDS,NOT_SEEN,cfgView,commonStatus,leadField,markPreRemain,registerKind
 import {HUNT_TPL_SKIPS} from './targets.js';
 import {clampInt,fmt} from './util.js';
 
+export const HUNT_PRE_SAME_MS=60000;     // 같은 아이콘에서 미리 알림을 울린 끝 시각과 이만큼 안이면 같은 버프로 본다(새로 쓰면 30분 가까이 차이 난다)
 export const HUNT_UNREAD_HOLD_MS=10000;   // 남은 시간을 한 번도 못 읽은 채 안 보이면 마지막으로 본 뒤 이만큼 기다린 뒤 끝으로 본다(스펙 4.4)
 // 작은 흰 숫자(남은 분 m)로 남은 시간을 추정한다. 같은 값을 두 번 연속 읽어야 받아들이고, 지금 세는 값을 [m분, m+1분) 안으로 맞춘다
 // (2026-12-02 실제 화면 공유 모든 프레임: 분은 올림한 남은 초를 60으로 나눠 내린 값이라 m은 남은 초 (60m-1, 60m+59]이다. 노란 9:59가 나올 때까지 10). 추정값(st.assumed)이라 노란 숫자를 확인하는 근거로 쓰지 않는다(stepCountdown).
@@ -43,8 +44,12 @@ registerKind('hunt',{
     const o=st.present&&hit?hooks.readBuffTimer(source,det.pos):null; if(o&&o.read){ st.lastText=o.read.text; st.minCand=null; }   // 노란 숫자를 읽었으면 분 후보를 비운다(10분 경계의 '10'이 남아 오독 한 번으로 받아들여지지 않게)
     if(st.present&&hit&&!(o&&o.read)){ const m=hooks.readBuffMinutes(source,det.pos); stepMinutes(st,m&&m.read?m.read.value:null,now); }
     // 30분 버프는 처음 20분 동안 노란 숫자가 없으므로 '숫자 못 읽음'은 쓰지 않는다(버프와 같다)
-    evs.push(...stepCountdown(st,cfgView(t),o&&o.read?o.read.value:null,now).filter(e=>e!=='unread'));
-    if(was&&!st.present){ evs.push('end'); st.minCand=null; st.icon=null; }
+    const cd=stepCountdown(st,cfgView(t),o&&o.read?o.read.value:null,now).filter(e=>e!=='unread');
+    // 미리 알림은 아이콘마다 그 버프의 끝에 한 번. 감지가 다른 아이콘으로 잠깐 옮겨 그 숫자(lead+5 초과)로 alertedPre가 풀려도, 돌아와서 같은 버프에 다시 울리지 않는다(검토 2026-12-02)
+    if(cd.includes('pre')){ const k=st.icon||'', E=now+(st.remain-(now-st.remainAt)/1000)*1000, pe=st.preEnds||(st.preEnds={});
+      if(pe[k]!=null&&Math.abs(pe[k]-E)<=HUNT_PRE_SAME_MS) cd.splice(cd.indexOf('pre'),1); else pe[k]=E; }
+    evs.push(...cd);
+    if(was&&!st.present){ evs.push('end'); st.minCand=null; st.icon=null; st.preEnds=null; }
     return evs;
   },
   markPre:markPreRemain,

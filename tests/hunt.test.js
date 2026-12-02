@@ -69,6 +69,23 @@ test('경쿠를 10분 늦게 켬: 미리 알림 두 번(스펙 4.4 한계), 끝�
   assert.deepEqual(h.run(2410).map(e => e[0]), ['pre', 'pre', 'end']);
 });
 
+// 검토 2026-12-02: 미리 알림 뒤 감지가 다른 아이콘으로 잠깐 옮겨 그 숫자(lead+5 초과)로 alertedPre가 풀리면, 돌아왔을 때 같은 버프에 또 울렸다
+test('미리 알림 뒤 1초 동안 다른 아이콘을 보고 돌아와도 같은 아이콘에 다시 울리지 않는다(경쿠 10분·1분 늦게)', () => {
+  for (const late of [600, 60]) {
+    const h = hunt([{ name: '재획비', end: 1800 }, { name: '경쿠', end: 1800 + late }]);
+    const evs = h.run(1810 + late, e => e >= 1793 && e < 1794 ? face(1800 + late - e, '경쿠') : null);
+    assert.deepEqual(evs.map(e => e[0]), ['pre', 'pre', 'end'], `경쿠 ${late}초 늦게: ${JSON.stringify(evs)}`);
+    assert.ok(evs[1][1] >= 1789 + late && evs[1][1] <= 1791 + late, `두 번째 미리 알림은 경쿠 끝 10초 전: ${evs[1][1]}`);
+  }
+});
+
+test('미리 알림 뒤 같은 아이콘을 새로 쓰면(새 재획비) 새 끝 10초 전에 다시 미리 알림', () => {
+  const h = hunt([{ name: '재획비', end: 1800 }]);
+  const evs = h.run(3610, e => e >= 1795 ? face(3595 - e, '재획비') : null);
+  assert.deepEqual(evs.map(e => e[0]), ['pre', 'pre', 'end'], JSON.stringify(evs));
+  assert.ok(evs[1][1] >= 3584 && evs[1][1] <= 3586, `새 재획비 미리 알림 ${evs[1][1]}`);
+});
+
 test('25분 남았을 때 5초 동안 안 보여도 끝이 아니다(읽어 둔 분으로 계속 센다)', () => {
   const h = hunt([{ name: '재획비', end: 1800 }]);
   h.run(300);

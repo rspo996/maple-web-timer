@@ -46,9 +46,12 @@ test('실제 화면 공유: 10분 미만(노란 숫자) 아이콘과 사라진 �
   for (const o of HUNT_LIVE.filter(o => o.gone || o.r < 598)) assert.equal(ocrBuffMinutes(rgbaOf(o), o.w, o.h), null, `${o.name} r=${o.r}`);
 });
 
-test('2026-11-11 스크린샷의 작은 흰 숫자 아이콘("28"·"13"·"17")에서도 엉뚱한 값을 내지 않는다(읽거나 null)', async () => {
+// 2026-11-11 스크린샷의 아이콘을 확대해 본 값(2026-12-02 검토): 왼쪽 아래 작은 흰 숫자는 (1115,5) "37"과 (1211,74) "13"뿐이다.
+// (1147,37)의 "17"은 오른쪽 아래의 다른 표시(왼쪽에 E), (1147,106)·(1179,106)은 숫자 아래가 잘려 읽을 수 없다
+test('2026-11-11 스크린샷: 작은 흰 숫자 "37"·"13"을 맞게 읽고, 다른 아이콘(노란 숫자·다른 표시·잘린 숫자)은 분으로 읽지 않는다', async () => {
   const { BUFF_TIMERS, rgbaOf: rgba32 } = await import('./fixtures/buff-timers.js');
-  for (const o of BUFF_TIMERS) { const r = ocrBuffMinutes(rgba32(o), 32, 32); if (r) assert.ok(r.value >= 10 && r.value <= 99, `(${o.x},${o.y}) ${r.text}`); }
+  const want = { '1115,5': 37, '1211,74': 13 };
+  for (const o of BUFF_TIMERS) { const r = ocrBuffMinutes(rgba32(o), 32, 32); assert.equal(r && r.value, want[`${o.x},${o.y}`] ?? null, `(${o.x},${o.y})`); }
 });
 
 // 내장 아이콘(PRESETS.hunt: 재획비·경쿠 ×3, 마스크 HUNT_TPL_SKIPS, 색 확인 HUNT_FILL)으로 버프창을 앱처럼 찾는다(sim.detect).

@@ -7,12 +7,15 @@ import '../src/core/hunt.js';
 
 // 내장 아이콘이 있는 preset(sol)을 기본으로 쓰는 시험용 종류
 registerKind('presetProbe', { label: '시험', menuLabel: '시험', defaultName: '시험', defaultPreset: 'sol', maxInstances: 1 });
+// 내장 아이콘 세트(PRESETS)에 없는 이름을 defaultPreset으로 둔 종류: preset을 채우지 않아야 한다(등록 배너로 직접 등록)
+registerKind('presetMissing', { label: '시험2', menuLabel: '시험2', defaultName: '시험2', defaultPreset: 'nope', maxInstances: 1 });
 const emptyStore = () => ({ ver: 2, seq: 0, targets: [], group: { on: false, windowSec: 10 } });
 
 test('addKindTarget: 종류의 defaultPreset(내장 아이콘이 있을 때만)을 채우고 개수 상한을 지킨다', () => {
   const s = emptyStore();
   assert.equal(addKindTarget(s, 'presetProbe').target.preset, 'sol');
   assert.equal(addKindTarget(s, 'presetProbe').ok, false);
+  assert.equal(addKindTarget(s, 'presetMissing').target.preset, null);
 });
 
 test('normalizeTarget: 저장된 대상에 preset이 없으면 종류의 defaultPreset을 채운다(직접 등록한 아이콘은 그대로)', () => {
