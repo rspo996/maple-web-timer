@@ -21,6 +21,8 @@ export function stepMinutes(st,m,now){
 
 registerKind('hunt',{
   label:'재획', menuLabel:'재획 (재획비·경쿠)', defaultName:'재획', defaultPreset:'hunt', maxInstances:1, trackSeen:true,
+  // 기준값: 2026-12-02 실제 화면 공유 2372프레임에서 가린 것 없이 재획이 있을 때 최저 0.898, 없을 때 최고 0.737의 가운데(HUNT_TPL_SKIPS·HUNT_FILL, targets.js)
+  defaultThreshold:0.81,
   timerBand:null,                                              // 비교에서 뺄 자리는 아이콘마다(skip) 정한다
   tplVariants:tpl=>Object.entries(HUNT_TPL_SKIPS).map(([vid,skip])=>({...tpl,vid,skip})),
   defaults:()=>({leadSec:10}),

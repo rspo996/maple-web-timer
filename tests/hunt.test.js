@@ -125,7 +125,8 @@ test('stepMinutes: 같은 분을 두 번 읽어야 받아들이고, 남은 시�
   assert.equal(st.remain, 29 * 60 - 1);                                     // 1739-10=1729 < 1739 → 늘어남(새 비약). 분 m은 남은 초 (60m-1, 60m+59]
 });
 
-test('직접 등록한 아이콘은 10분 이상(a)·미만(b) 두 마스크 후보로 찾는다', () => {
+// 2026-12-02 실제 화면 공유에서 마스크 하나(위 띠 + 오른쪽 아래)로 10분 이상·미만을 모두 찾았다(targets.js HUNT_TPL_SKIPS)
+test('직접 등록한 아이콘은 내장 아이콘과 같은 마스크 하나(b)로 찾는다', () => {
   const v = K.tplVariants({ url: 'u', w: 40, h: 40 });
-  assert.deepEqual(v.map(x => [x.vid, x.url, x.skip]), [['a', 'u', HUNT_TPL_SKIPS.a], ['b', 'u', HUNT_TPL_SKIPS.b]]);
+  assert.deepEqual(v.map(x => [x.vid, x.url, x.skip]), [['b', 'u', HUNT_TPL_SKIPS.b]]);
 });

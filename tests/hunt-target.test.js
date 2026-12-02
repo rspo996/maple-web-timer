@@ -35,3 +35,8 @@ test('재획 대상이 저장소 불러오기·설정 백업 왕복을 지나도
   const b = v.groups.targets.targets[0];
   assert.deepEqual([v.ok, b.kind, b.name, b.p.leadSec], [true, 'hunt', '재획', 30]);
 });
+
+test('재획: 내장 아이콘이 생겼으니 추가하자마자 preset "hunt"(등록 없이 자동 검색)', () => {
+  const s = emptyStore();
+  assert.equal(addKindTarget(s, 'hunt').target.preset, 'hunt');
+});

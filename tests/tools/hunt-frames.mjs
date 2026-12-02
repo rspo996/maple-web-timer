@@ -7,8 +7,8 @@
 //   node tests/tools/hunt-frames.mjs truth DIR NAME                      노란 숫자로 끝 시각 → DIR/truth-NAME.json, 분이 바뀌는 프레임
 //   node tests/tools/hunt-frames.mjs glyphs DIR NAME                     작은 흰 숫자 글자 모양 → BUFF_MIN_GLYPHS
 //   node tests/tools/hunt-frames.mjs fixture DIR OUT.js NAME...          아이콘 조각 시험 데이터
-//   node tests/tools/hunt-frames.mjs bars  DIR OUT.js T1,T2,... N1,N2,...  버프창 조각 시험 데이터(T=재획 있음, N=없음)
-//   node tests/tools/hunt-frames.mjs score DIR                           내장 아이콘(PRESETS.hunt) 일치도: 재획 있는/없는 프레임
+//   node tests/tools/hunt-frames.mjs bars  DIR OUT.js T1,T2,... N1,N2,...  버프창 조각 시험 데이터(T=재획 있음, N=없음. 항목을 시각:x:y:w:h로 쓰면 그만큼만)
+//   node tests/tools/hunt-frames.mjs score DIR [STEP] [--icons] [--manual TPL.png]  내장 아이콘(PRESETS.hunt) 일치도: 재획 있는/없는 프레임
 //   node tests/tools/hunt-frames.mjs timeline DIR OUT.js NAME...         프레임마다 감지·읽은 값 시험 데이터
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,8 @@ import { detect } from '../sim.js';
 import { toGray, prepTemplate, matchTemplate, skipMask } from '../../src/core/match.js';
 import * as D from '../../src/core/detect-core.js';
 import { PRESETS } from '../../src/core/targets.js';
+import { KINDS } from '../../src/core/kinds.js';
+import '../../src/core/hunt.js';
 
 const [cmd, ...a] = process.argv.slice(2);
 const load = f => decodePng(fs.readFileSync(f));
@@ -33,6 +35,16 @@ function png(px, W, H) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 const rgbB64 = (px, w, h) => { const rgb = Buffer.alloc(w * h * 3); for (let i = 0; i < w * h; i++) { rgb[i * 3] = px[i * 4]; rgb[i * 3 + 1] = px[i * 4 + 1]; rgb[i * 3 + 2] = px[i * 4 + 2]; } return zlib.brotliCompressSync(rgb).toString('base64'); };
+// 버프창 조각(bars)은 게임 화면이 많아 RGB를 그대로 압축하면 크다. PNG처럼 왼쪽·위·왼쪽 위로 예측한 차이(Paeth)를 압축한다(약 15~20% 작다)
+const paeth = (a, b, c) => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; };
+const paethB64 = (px, w, h) => { const o = Buffer.alloc(w * h * 3), v = (x, y, c) => x < 0 || y < 0 ? 0 : px[(y * w + x) * 4 + c];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) o[(y * w + x) * 3 + c] = (v(x, y, c) - paeth(v(x - 1, y, c), v(x, y - 1, c), v(x - 1, y - 1, c))) & 255;
+  return zlib.brotliCompressSync(o, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_LGWIN]: 24 } }).toString('base64'); };
+const RGBA_OF_PAETH = `const paeth=(a,b,c)=>{ const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c); return pa<=pb&&pa<=pc?a:pb<=pc?b:c; };
+export function rgbaOf(o){ const d=zlib.brotliDecompressSync(Buffer.from(o.rgb,'base64')), w=o.w, px=new Uint8ClampedArray(w*o.h*4), v=(x,y,c)=>x<0||y<0?0:px[(y*w+x)*4+c];
+  for(let y=0;y<o.h;y++) for(let x=0;x<w;x++){ const i=(y*w+x)*4; for(let c=0;c<3;c++) px[i+c]=(d[(y*w+x)*3+c]+paeth(v(x-1,y,c),v(x,y-1,c),v(x-1,y-1,c)))&255; px[i+3]=255; }
+  return px; }
+`;
 const RGBA_OF = `export function rgbaOf(o){ const rgb=zlib.brotliDecompressSync(Buffer.from(o.rgb,'base64')), px=new Uint8ClampedArray(o.w*o.h*4); for(let i=0,j=0;i<o.w*o.h;i++,j+=3){ px[i*4]=rgb[j]; px[i*4+1]=rgb[j+1]; px[i*4+2]=rgb[j+2]; px[i*4+3]=255; } return px; }\n`;
 // 자리 찾기용 마스크: 가운데 노란 숫자 띠와 왼쪽 아래 작은 숫자 자리를 빼고 잰다(10분 이상·미만 모두에 맞게)
 const TRACK_SKIP = [[0, 0.27, 1, 0.78], [0, 0.55, 0.7, 1]], TRACK_MIN = 0.8;
@@ -131,25 +143,39 @@ if (cmd === 'fixture') {
   console.log(`${out}: ${items.length}장`);
 }
 
-// 버프창 조각 시험 데이터(내장 아이콘 찾기용): T=재획 아이콘이 있는 프레임 시각들, N=없는 프레임 시각들
+// 버프창 조각 시험 데이터(내장 아이콘 찾기용): T=재획 아이콘이 있는 프레임 시각들, N=없는 프레임 시각들. 항목을 시각:x:y:w:h로 쓰면 그 사각형만 자른다(파일 크기)
 if (cmd === 'bars') {
   const [dir, out, T, N] = a, items = [];
-  for (const [list, has] of [[T, true], [N, false]]) for (const t of list.split(',')) { const d = load(path.join(dir, `${t}.png`)); items.push({ t: +t, has, w: d.W, h: d.H, rgb: rgbB64(d.px, d.W, d.H) }); }
-  fs.writeFileSync(out, `// 실제 화면 공유 프레임에서 자른 버프창 쪽(화면 오른쪽 45%·위 32%) 시험 데이터 ${items.length}장(tests/tools/hunt-frames.mjs bars). has: 재획비·경쿠 아이콘이 있는지\nimport zlib from 'node:zlib';\nexport const HUNT_BARS=${JSON.stringify(items)};\n${RGBA_OF}`);
-  console.log(`${out}: ${items.length}장`);
+  for (const [list, has] of [[T, true], [N, false]]) for (const e of list.split(',')) { const [t, ...r] = e.split(':'), d = load(path.join(dir, `${t}.png`));
+    const [x, y, w, h] = r.length === 4 ? r.map(Number) : [0, 0, d.W, d.H]; items.push({ t: +t, has, x, y, w, h, rgb: paethB64(crop(d, x, y, w, h), w, h) }); }
+  fs.writeFileSync(out, `// 실제 화면 공유 프레임(${new Date(items[0].t).toISOString().slice(0, 10)}, 메이플 창 1366×796의 오른쪽 45%·위쪽)에서 자른 버프창 시험 데이터 ${items.length}장(tests/tools/hunt-frames.mjs bars).\n// has: 재획비·경쿠 아이콘이 있는지. x·y: 프레임 안에서 자른 자리. rgb: Paeth 예측 차이(PNG와 같은 방식)를 brotli로 압축\nimport zlib from 'node:zlib';\nexport const HUNT_BARS=${JSON.stringify(items)};\n${RGBA_OF_PAETH}`);
+  console.log(`${out}: ${items.length}장, ${(fs.statSync(out).size / 1024).toFixed(0)}KB`);
 }
 
-// 내장 아이콘 일치도: 프레임마다 sim.detect(앱과 같은 순서)로 가장 높은 점수. has는 track 결과(둘 중 하나라도 TRACK_MIN 이상)
+// 내장 아이콘 일치도: 프레임마다 sim.detect(앱과 같은 순서)로 가장 높은 점수. 있음 = 아이콘마다 clip한 track의 처음~마지막 찾음 사이(가려져 track이 놓친 프레임도 있음으로 센다).
+// STEP(기본 5): STEP장에 한 장. --icons: 아이콘(name)마다 따로 재서 그 아이콘이 있을 때 최저·없을 때 최고.
+// --manual TPL.png: 직접 등록 경로(KINDS.hunt.tplVariants. 앱처럼 배율 1, 색 확인·크기 맞추기 없음. 검색 영역은 프레임 전체)
+// 기준값(KINDS.hunt.defaultThreshold) 아래로 떨어진 있음 프레임은 이어진 구간으로 묶어 보인다(몇 초짜리 가림인지 보려고)
 if (cmd === 'score') {
-  const [dir] = a, P = PRESETS.hunt, tracks = fs.readdirSync(dir).filter(f => /^track-.*\.json$/.test(f)).map(f => json(path.join(dir, f)));
-  const has = t => tracks.some(tr => { const o = tr.find(o => o.t === t); return o && o.score >= TRACK_MIN; });
-  const pos = [], neg = [];
-  for (const [i, f] of frames(dir).entries()) { if (i % 5) continue;   // 다섯 장에 한 장
-    const d = load(f.file), { best } = detect(toGray(d.px, d.W * d.H), d.W, d.H, P.icons, P.scales, null, { px: d.px });
-    (has(f.t) ? pos : neg).push({ t: f.t, s: +best.score.toFixed(3), n: best.ig.name, vid: best.ig.vid }); }
-  const lo = pos.reduce((m, o) => Math.min(m, o.s), 1), hi = neg.reduce((m, o) => Math.max(m, o.s), 0);
-  console.log(`재획 있음 ${pos.length}장 최저 ${lo}, 없음 ${neg.length}장 최고 ${hi}`);
-  console.log('있음 낮은 5장', pos.sort((p, q) => p.s - q.s).slice(0, 5), '없음 높은 5장', neg.sort((p, q) => q.s - p.s).slice(0, 5));
+  const [dir, ...opt] = a, step = +(opt.find(o => /^\d+$/.test(o)) || 5), mi = opt.indexOf('--manual'), th = KINDS.hunt.defaultThreshold ?? 0.8;
+  let cands = PRESETS.hunt.icons, scales = PRESETS.hunt.scales;
+  if (mi >= 0) { const b = fs.readFileSync(opt[mi + 1]), d = decodePng(b); cands = KINDS.hunt.tplVariants({ url: 'data:image/png;base64,' + b.toString('base64'), w: d.W, h: d.H }); scales = [1]; }
+  const iv = fs.readdirSync(dir).filter(f => /^track-.*\.json$/.test(f)).map(f => { const on = json(path.join(dir, f)).filter(o => o.score >= TRACK_MIN); return { name: f.slice(6, -5), from: on[0].t, to: on[on.length - 1].t }; });
+  const inIv = (t, name) => iv.some(v => (!name || v.name === name) && t >= v.from && t <= v.to);
+  const kst = t => new Date(t + 9 * 3600e3).toISOString().slice(11, 19), names = opt.includes('--icons') && mi < 0 ? [...new Set(cands.map(c => c.name))] : [];
+  const rows = [];
+  for (const [i, f] of frames(dir).entries()) { if (i % step) continue;
+    const d = load(f.file), g = toGray(d.px, d.W * d.H), run = c => detect(g, d.W, d.H, c, scales, null, { px: d.px, sweepMin: mi >= 0 ? 2 : 0.4 }).best, b = run(cands);
+    rows.push({ t: f.t, has: inIv(f.t), s: +b.score.toFixed(3), n: b.ig.name, vid: b.ig.vid, at: `${Math.round(b.pos.x)},${Math.round(b.pos.y)}`, per: Object.fromEntries(names.map(n => [n, +run(cands.filter(c => c.name === n)).score.toFixed(3)])) }); }
+  const fmt = o => `${kst(o.t)} ${o.s} ${o.n || ''}/${o.vid}@(${o.at})`, pos = rows.filter(o => o.has), neg = rows.filter(o => !o.has);
+  const lo = Math.min(...pos.map(o => o.s)), hi = Math.max(...neg.map(o => o.s));
+  console.log(`${mi >= 0 ? '직접 등록 ' + path.basename(opt[mi + 1]) : '내장 아이콘'}: 재획 있음 ${pos.length}장 최저 ${lo}, 없음 ${neg.length}장 최고 ${hi}, 차 ${(lo - hi).toFixed(3)}`);
+  console.log(' 있음 낮은 8장:', [...pos].sort((p, q) => p.s - q.s).slice(0, 8).map(fmt).join(' | '));
+  console.log(' 없음 높은 8장:', [...neg].sort((p, q) => q.s - p.s).slice(0, 8).map(fmt).join(' | '));
+  const runs = []; let cur = null; for (const o of rows) { if (o.has && o.s < th) { if (!cur) runs.push(cur = []); cur.push(o); } else cur = null; }
+  console.log(` 기준값 ${th} 아래 있음 구간 ${runs.length}개:`, runs.map(r => `${kst(r[0].t)}~${kst(r[r.length - 1].t)}(${r.length}장, 최저 ${Math.min(...r.map(o => o.s))})`).join(', '), `/ 기준값 넘은 없음 ${neg.filter(o => o.s >= th).length}장`);
+  for (const n of names) { const p = rows.filter(o => inIv(o.t, n)), q = rows.filter(o => !inIv(o.t, n)), wp = p.reduce((m, o) => o.per[n] < m.per[n] ? o : m), wq = q.reduce((m, o) => o.per[n] > m.per[n] ? o : m);
+    console.log(` ${n}: 있음 ${p.length}장 최저 ${wp.per[n]}(${kst(wp.t)}), 없음 ${q.length}장 최고 ${wq.per[n]}(${kst(wq.t)})`); }
 }
 
 // 프레임마다 앱처럼 찾고(sim.detect, PRESETS.hunt) 찾은 자리에서 읽은 값. 시험은 이 값을 틱 순서로 hunt 종류에 넣는다
