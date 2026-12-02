@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ocrBuffTimer } from '../src/core/detect-core.js';
+import { HUNT_LIVE, rgbaOf } from './fixtures/hunt-live.js';
+
+// 2026-12-02 실제 화면 공유(메이플 창 1366×796, 재획비·경험치 쿠폰 ×3, 아이콘 32px)에서 자른 조각. r: 노란 숫자로 구한 끝 시각에서 계산한 남은 초.
+// 게임은 노란 숫자를 "5"까지만 찍고 마지막 몇 초는 숫자 없이 둔다(r 4.5 아래는 숫자 없음). 남은 초를 올림해 찍으므로 읽은 값은 r보다 0~1초 크고,
+// 끝 시각을 읽은 값의 가운데값으로 구해 ±0.6초쯤 어긋난다(Task 7). 그래서 읽은 값 - r은 -0.5~+1.5초면 맞게 읽은 것으로 본다(2초 넘게 어긋나면 오독)
+const yellowOnes = HUNT_LIVE.filter(o => !o.gone && o.r >= 4.5 && o.r < 598);
+const okRead = (v, r) => v - r >= -0.5 && v - r <= 1.5;
+
+test('실제 화면 공유: 재획비·경쿠의 노란 숫자(10분 미만)를 맞게 읽고 틀린 값은 없다', () => {
+  const bad = [], miss = [];
+  for (const o of yellowOnes) { const r = ocrBuffTimer(rgbaOf(o), o.w, o.h); if (!r) miss.push([o.name, o.r]); else if (!okRead(r.value, o.r)) bad.push([o.name, o.r, r.text]); }
+  assert.deepEqual(bad, []);
+  assert.ok(miss.length <= 0.05 * yellowOnes.length, `못 읽음 ${miss.length}/${yellowOnes.length}: ${JSON.stringify(miss)}`);
+});
+
+test('실제 화면 공유: 10분 이상(작은 흰 숫자만 있는) 아이콘, 숫자가 지워진 마지막 몇 초, 사라진 뒤 자리는 노란 숫자로 읽지 않는다', () => {
+  for (const o of HUNT_LIVE.filter(o => o.gone || o.r >= 602 || o.r < 4)) assert.equal(ocrBuffTimer(rgbaOf(o), o.w, o.h), null, `${o.name} r=${o.r}`);
+});

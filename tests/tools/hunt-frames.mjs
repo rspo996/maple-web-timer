@@ -2,6 +2,7 @@
 //   node tests/tools/hunt-frames.mjs view  FRAME.png x y w h k OUT.png   확대 그림(눈으로 보기)
 //   node tests/tools/hunt-frames.mjs cut   FRAME.png x y w h OUT.png     원본 크기로 자르기(템플릿)
 //   node tests/tools/hunt-frames.mjs track DIR NAME TPL.png              프레임마다 아이콘 자리 → DIR/track-NAME.json
+//   node tests/tools/hunt-frames.mjs clip  DIR NAME FROM_MS TO_MS        진짜 구간 밖의 찾음을 지운다(track 다음, ocr 전에)
 //   node tests/tools/hunt-frames.mjs ocr   DIR NAME                      자리마다 숫자 읽기 → DIR/ocr-NAME.json
 //   node tests/tools/hunt-frames.mjs truth DIR NAME                      노란 숫자로 끝 시각 → DIR/truth-NAME.json, 분이 바뀌는 프레임
 //   node tests/tools/hunt-frames.mjs glyphs DIR NAME                     작은 흰 숫자 글자 모양 → BUFF_MIN_GLYPHS
@@ -61,6 +62,12 @@ if (cmd === 'track') {
   console.log(`${name}: ${out.length}장 중 ${on.length}장 찾음(${TRACK_MIN} 이상). 처음 ${on.length && new Date(on[0].t).toISOString()}, 마지막 ${on.length && new Date(on[on.length - 1].t).toISOString()}`);
 }
 
+// 진짜 구간(FROM~TO, ms) 밖의 찾음을 지운다. 2026-12-02 프레임: 켜기 전·끝난 뒤에는 비슷한 다른 아이콘을 0.80~0.83으로 잡았다(재획비 574장 중 311장)
+if (cmd === 'clip') {
+  const [dir, name, from, to] = a, f = path.join(dir, `track-${name}.json`), tr = json(f).map(o => o.t < +from || o.t > +to ? { ...o, score: 0 } : o);
+  fs.writeFileSync(f, JSON.stringify(tr)); console.log(`${name}: ${tr.filter(o => o.score >= TRACK_MIN).length}장 남김(${new Date(+from).toISOString()} ~ ${new Date(+to).toISOString()})`);
+}
+
 if (cmd === 'ocr') {
   const [dir, name] = a, tr = json(path.join(dir, `track-${name}.json`));
   const out = tr.map(o => {
@@ -117,7 +124,8 @@ if (cmd === 'fixture') {
     ys.forEach((o, i) => { if (i % step === 0 || remainOf(E, o.t) < 12) pick.add(o); });
     const last = on[on.length - 1];
     for (const o of [...pick].sort((p, q) => p.t - q.t)) items.push({ name, t: o.t, w: o.w, h: o.h, r: +remainOf(E, o.t).toFixed(2), gone: false, rgb: rgbB64(crop(load(path.join(dir, `${o.t}.png`)), o.x, o.y, o.w, o.h), o.w, o.h) });
-    for (const o of tr.filter(o => o.t > E + 3000).slice(0, 10)) items.push({ name, t: o.t, w: last.w, h: last.h, r: null, gone: true, rgb: rgbB64(crop(load(path.join(dir, `${o.t}.png`)), last.x, last.y, last.w, last.h), last.w, last.h) });
+    // 사라진 뒤: 마지막으로 찾은 때 + 3초부터(경쿠는 노란 숫자로 구한 끝보다 약 10초 늦게 사라졌다, 2026-12-02)
+    for (const o of tr.filter(o => o.t > last.t + 3000).slice(0, 10)) items.push({ name, t: o.t, w: last.w, h: last.h, r: null, gone: true, rgb: rgbB64(crop(load(path.join(dir, `${o.t}.png`)), last.x, last.y, last.w, last.h), last.w, last.h) });
   }
   fs.writeFileSync(out, `// 실제 화면 공유 프레임(${new Date(items[0].t).toISOString().slice(0, 10)})에서 자른 재획 아이콘 시험 데이터 ${items.length}장(tests/tools/hunt-frames.mjs fixture).\n// r: 남은 초(노란 숫자로 구한 끝 시각에서 계산). 10분 이상이면 작은 흰 숫자가 floor(r/60)이어야 한다. gone: 아이콘이 사라진 뒤 그 자리\nimport zlib from 'node:zlib';\nexport const HUNT_LIVE=${JSON.stringify(items)};\n${RGBA_OF}`);
   console.log(`${out}: ${items.length}장`);
