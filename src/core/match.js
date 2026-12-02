@@ -25,6 +25,12 @@ export function maskRects(mask, w, h){
 }
 // 행 중심 비율 (y+0.5)/h가 lo~hi인 가운데 띠를 뺀 마스크
 export function bandMask(w, h, lo, hi){ const m=new Uint8Array(w*h); for(let y=0;y<h;y++){ const f=(y+0.5)/h; if(f<lo||f>hi) m.fill(1,y*w,y*w+w); } return m; }
+// 비교에서 뺄 사각형들(아이콘 크기 비율 [x0,y0,x1,y1])을 뺀 마스크(1=비교함). 픽셀 가운데가 사각형 안이면 뺀다.
+// 재획(묶음 8): 버프 아이콘의 가운데 노란 숫자, 왼쪽 아래 작은 분 숫자, 경험치 쿠폰의 배수 글자(×4·×3)처럼 바뀌는 자리를 뺀다
+export function skipMask(w, h, skips){ const m=new Uint8Array(w*h).fill(1);
+  for(const [x0,y0,x1,y1] of skips) for(let y=0;y<h;y++){ const fy=(y+0.5)/h; if(fy<y0||fy>y1) continue;
+    for(let x=0;x<w;x++){ const fx=(x+0.5)/w; if(fx>=x0&&fx<=x1) m[y*w+x]=0; } }
+  return m; }
 // 상자에 꼭 맞는 마름모 |dx|/rx + |dy|/ry ≤ 1 (룬 미니맵 아이콘)
 export function diamondMask(w, h){ const m=new Uint8Array(w*h), cx=(w-1)/2, cy=(h-1)/2, rx=Math.max(cx,0.5), ry=Math.max(cy,0.5);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(Math.abs(x-cx)/rx+Math.abs(y-cy)/ry<=1+1e-9) m[y*w+x]=1; return m; }
