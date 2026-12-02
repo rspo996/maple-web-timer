@@ -6,7 +6,7 @@ import {drawPreview,reg} from './register.js';
 import {store,targetById} from './store.js';
 import {pulse,renderWatch,setNote} from './watch.js';
 import {planGroup} from '../core/alerts-core.js';
-import {newState,ocrBuffTimer,ocrSevenSeg} from '../core/detect-core.js';
+import {newState,ocrBuffMinutes,ocrBuffTimer,ocrSevenSeg} from '../core/detect-core.js';
 import {KINDS,isPresetMode,sayName} from '../core/kinds.js';
 import {bandMask,diamondMask,matchTemplate,matchTemplateTop,prepTemplate,skipMask,toGray} from '../core/match.js';
 import {nearRect,pickScale,proposals,scanSlice,sweepScales} from '../core/scan.js';
@@ -149,6 +149,13 @@ export function readBuffTimer(source, p){
   if(W<8||H<8) return null;
   const {work,wctx}=scratch(); work.width=W; work.height=H; wctx.drawImage(source,x0,y0,W,H,0,0,W,H);
   return {rect:{x:x0,y:y0,w:W,h:H}, read:ocrBuffTimer(wctx.getImageData(0,0,W,H).data,W,H)};
+}
+// 버프 아이콘 상자에서 왼쪽 아래 작은 흰 숫자(남은 분) 읽기(재획, 묶음 8)
+export function readBuffMinutes(source, p){
+  const x0=Math.max(0,Math.round(p.x)), y0=Math.max(0,Math.round(p.y)), W=Math.min(Math.round(p.x+p.w),frame.w)-x0, H=Math.min(Math.round(p.y+p.h),frame.h)-y0;
+  if(W<8||H<8) return null;
+  const {work,wctx}=scratch(); work.width=W; work.height=H; wctx.drawImage(source,x0,y0,W,H,0,0,W,H);
+  return {rect:{x:x0,y:y0,w:W,h:H}, read:ocrBuffMinutes(wctx.getImageData(0,0,W,H).data,W,H)};
 }
 // 거의 검은 프레임(맵 이동 중 암전, 창 최소화 등)인지. 이때 감지하면 버프가 꺼진 것으로 오판하므로 건너뜀
 export function isBlank(s){
