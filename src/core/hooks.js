@@ -6,6 +6,7 @@ export const hooks={
   detectTemplate:()=>null,        // 템플릿 매칭 (t, source) → {score,pos}|null
   readTimer:()=>null,             // 부스터 숫자 읽기 (source, pos)
   readBuffTimer:()=>null,         // 버프 아이콘의 남은 시간 숫자 읽기 (source, pos) → {rect, read:{value,text}|null}
+  readBuffMinutes:()=>null,       // 버프 아이콘 왼쪽 아래 작은 흰 숫자(남은 분) 읽기 (source, pos) → {rect, read:{value,text}|null} (묶음 8)
   loadTpl:()=>null,               // 템플릿 이미지 준비 (tpl) → 준비 안 됐으면 null
   hasSource:()=>true,             // 게임 화면이 연결돼 있는지
 };

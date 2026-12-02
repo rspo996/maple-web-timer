@@ -14,6 +14,10 @@ export const BUILTIN={
 };
 export const thresholdFixed=t=>!!(BUILTIN[t.id]&&BUILTIN[t.id].fixedThreshold);
 // 내장 기본 아이콘 세트. 저장하지 않는 코드 상수. 아이콘 이미지는 preset-data.js
+// 재획(묶음 8) 아이콘을 잴 때 뺄 자리(아이콘 크기 비율 [x0,y0,x1,y1]). a: 10분 이상(가운데 그림이 보이고 왼쪽 아래에 작은 분 숫자),
+// b: 10분 미만(가운데가 노란 숫자). 둘 다 오른쪽 위 배수 글자(경쿠 ×4·×3)를 뺀다. 작은 숫자 자리는 2026-11-11 스크린샷 아이콘
+// (tests/fixtures/buff-timers.js의 작은 흰 숫자)에서 높이 약 0.62~0.85, 너비 0~0.5였다. 직접 등록한 아이콘(KINDS.hunt.tplVariants)과 내장 아이콘이 같이 쓴다
+export const HUNT_TPL_SKIPS={a:[[0,0.58,0.62,1],[0.55,0,1,0.38]], b:[[0,0.27,1,0.78],[0,0.58,0.62,1],[0.55,0,1,0.38]]};
 export const PRESETS={
   // sweep: 대략 찾은 자리에서 크기를 2%씩 바꿔 가장 잘 맞는 크기를 찾아 기억한다(core/scan.js). 메이플 UI 크기 설정에 따라 아이콘이 검색 크기 사이에 걸려도 찾는다
   // fill·fillAt: 숫자 띠 바로 위 가운데(가로 0.5, 세로 0.23)가 보라색이어야 야누스. 숫자 띠를 빼고 회색으로만 비교하면 버프 줄 가장자리 같은 엉뚱한 자리가
