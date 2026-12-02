@@ -56,6 +56,7 @@ export function normalizeTarget(t){
   if(thresholdFixed(o)) o.threshold=BUILTIN[o.id].threshold;   // 저장된 예전 값(0.75 등)도 고정값으로 바꾼다
   o.preset=PRESETS[o.preset]?o.preset:null;
   if(!o.preset&&BUILTIN[o.id]&&BUILTIN[o.id].preset) o.preset=BUILTIN[o.id].preset;   // 내장 아이콘이 나중에 생긴 내장 대상(룬, 2026-11-10). 직접 등록한 아이콘(tpl)이 있으면 그것이 우선
+  const kd=KINDS[o.kind]; if(!o.preset&&kd&&kd.defaultPreset&&PRESETS[kd.defaultPreset]) o.preset=kd.defaultPreset;   // 내장 아이콘이 나중에 생긴 종류(재획, 2026-12-02). 직접 등록한 아이콘이 있으면 그것이 우선
   o.frameW=Math.max(0,Math.round(+o.frameW)||0); o.frameH=Math.max(0,Math.round(+o.frameH)||0);
   o.area=validRect(o.area)?{x:+o.area.x,y:+o.area.y,w:+o.area.w,h:+o.area.h}:null;
   o.tpl=o.tpl&&typeof o.tpl.url==='string'&&o.tpl.w>0&&o.tpl.h>0?{url:o.tpl.url,w:o.tpl.w,h:o.tpl.h}:null;
@@ -159,7 +160,9 @@ export function addKindTarget(store,kind){
   let name;
   if(k.numbered){ let n=1; while(taken(`${base} ${n}`)) n++; name=`${base} ${n}`; }   // 설치기 1, 설치기 2 …
   else { name=base; let n=2; while(taken(name)) name=`${base} ${n++}`; }
-  const t=newTarget(makeId(store),kind,name,k.defaultThreshold!=null?{threshold:k.defaultThreshold}:undefined); store.targets.push(t); return {ok:true,target:t};
+  const extra={}; if(k.defaultThreshold!=null) extra.threshold=k.defaultThreshold;
+  if(k.defaultPreset&&PRESETS[k.defaultPreset]) extra.preset=k.defaultPreset;   // 내장 아이콘이 있으면 등록 없이 자동 검색(재획)
+  const t=newTarget(makeId(store),kind,name,extra); store.targets.push(t); return {ok:true,target:t};
 }
 
 /* ----- 이름 바꾸기·순서·삭제 (순수. 화면 처리는 app/cards.js) ----- */
