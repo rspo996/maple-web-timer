@@ -2,6 +2,7 @@
 import {groupText} from './alerts-core.js';
 import './cooldown.js';                                   // 설치기 종류 등록
 import {IDLE_ALERTS} from './idle.js';                    // 사냥 멈춤 종류 등록 + 알림 횟수
+import './hunt.js';                                      // 재획 종류 등록(설정 백업에 재획 대상이 있으면 문구를 만든다)
 import {KINDS,sayName} from './kinds.js';
 import {manualEmptyStore,manualText,presetTimerName} from './manual-core.js';
 import {defaultStore} from './targets.js';
