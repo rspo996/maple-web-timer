@@ -992,13 +992,15 @@ if (cmd === 'score') {
 // 프레임마다 앱처럼 찾고(sim.detect, PRESETS.hunt) 찾은 자리에서 읽은 값. 시험은 이 값을 틱 순서로 hunt 종류에 넣는다
 if (cmd === 'timeline') {
   const [dir, out, ...names] = a, P = PRESETS.hunt, ends = Object.fromEntries(names.map(n => [n, json(path.join(dir, `truth-${n}.json`)).end])), list = [];
+  // 아이콘이 실제로 마지막으로 보인 때(clip한 track에서). 경쿠는 노란 숫자로 구한 끝보다 약 10초 늦게 사라졌다(2026-12-02)
+  const lastSeen = Object.fromEntries(names.map(n => [n, Math.max(...json(path.join(dir, `track-${n}.json`)).filter(o => o.score >= TRACK_MIN).map(o => o.t))]));
   for (const f of frames(dir)) {
     const d = load(f.file), { best: b } = detect(toGray(d.px, d.W * d.H), d.W, d.H, P.icons, P.scales, null, { px: d.px });
     const x = Math.max(0, Math.round(b.pos.x)), y = Math.max(0, Math.round(b.pos.y)), w = Math.min(d.W - x, Math.round(b.pos.w)), h = Math.min(d.H - y, Math.round(b.pos.h)), px = crop(d, x, y, w, h);
     const yv = D.ocrBuffTimer(px, w, h), mv = D.ocrBuffMinutes(px, w, h);
     list.push({ t: f.t, s: +b.score.toFixed(3), n: b.ig.name, y: yv && yv.value, m: mv && mv.value });
   }
-  fs.writeFileSync(out, `// 실제 재획 한 번(${new Date(list[0].t).toISOString().slice(0, 10)})의 프레임마다 내장 아이콘 일치도(s)·찾은 아이콘(n)·노란 숫자(y, 초)·작은 숫자(m, 분)(tests/tools/hunt-frames.mjs timeline).\n// ends: 아이콘마다 노란 숫자로 구한 끝 시각(ms)\nexport const HUNT_TIMELINE=${JSON.stringify({ ends, frames: list })};\n`);
+  fs.writeFileSync(out, `// 실제 재획 한 번(${new Date(list[0].t).toISOString().slice(0, 10)})의 프레임마다 내장 아이콘 일치도(s)·찾은 아이콘(n)·노란 숫자(y, 초)·작은 숫자(m, 분)(tests/tools/hunt-frames.mjs timeline).\n// ends: 아이콘마다 노란 숫자로 구한 끝 시각(ms), lastSeen: 아이콘이 마지막으로 보인 프레임 시각(ms)\nexport const HUNT_TIMELINE=${JSON.stringify({ ends, lastSeen, frames: list })};\n`);
   console.log(`${out}: ${list.length}프레임`);
 }
 ```
@@ -1090,6 +1092,8 @@ test('실제 화면 공유: 10분 이상(작은 흰 숫자만 있는) 아이콘�
   for (const o of HUNT_LIVE.filter(o => o.gone || o.r >= 602)) assert.equal(ocrBuffTimer(rgbaOf(o), o.w, o.h), null, `${o.name} r=${o.r}`);
 });
 ```
+
+**구현 중 수정(2026-12-02):** 게임은 노란 숫자를 "5"까지만 찍고 마지막 몇 초는 숫자 없이 두며, 남은 초를 올림해 찍고, 끝 시각 추정에 ±0.6초 오차가 있다. 그래서 커밋한 시험은 노란 숫자 표본을 `4.5 ≤ r < 598`로, 맞게 읽음을 `읽은 값 - r`이 -0.5~+1.5초로 본다(`tests/hunt-live.test.js`).
 
 - [ ] **Step 3: 돌리기**
 
@@ -1219,6 +1223,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 10: 내장 아이콘(재획비·경쿠)과 기준값
 
+**Task 7에서 확인한 것(2026-12-02 프레임, 실행 중 추가):**
+- 템플릿: `$SCRATCH/tpl-potion.png`(프레임 `1796179935433.png`의 (528,137) 32×32), `$SCRATCH/tpl-coupon.png`((368,137) 32×32). 쿠폰은 **×3**이다([사용자]·[확인]). ×4 프레임은 없다.
+- 배수 글자 자리는 비율 x 0.47~0.94, y 0.06~0.41. 지금 `HUNT_TPL_SKIPS`의 `[0.55,0,1,0.38]`은 '×'의 왼쪽 열을 남긴다 → **`[0.45,0,1,0.42]`로 넓힌다**(×4에도 맞게).
+- 모서리가 둥글어 네 모서리 약 3×3px(비율 0.1)에 게임 화면이 들어온다. 모서리를 빼면 늦은 때 진짜 점수가 크게 오른다(재획비 0.678 → 0.978) → **네 모서리 `[0,0,0.1,0.1],[0.9,0,1,0.1],[0,0.9,0.1,1],[0.9,0.9,1,1]`도 뺀다.**
+- 회색 덮개가 아래에서 경과 비율만큼 차오른다(10분에 한 번에 어두워지지 않음). 덮개 경계가 비교 영역을 지나는 동안 점수가 떨어진다. 그래서 a(10분 이상)·b(10분 미만)로 나누는 대신 b(노란 띠·작은 숫자·배수·모서리를 뺌) 하나만으로 충분한지 먼저 `score`로 본다.
+- 회색 무늬 점수(b+모서리): 재획비 진짜 하위 5% 0.883~0.923, 다른 아이콘 최고 0.768 / 경쿠 진짜 0.916~0.927, 다른 아이콘 최고 **0.891**(1번째 줄 남색 스킬 아이콘, VIP 0.886, EXP+ 0.86). → **경쿠는 색 확인(`HUNT_FILL`)이 필요하다**(Step 5 규칙 2).
+- 버프창 줄이 끝난 뒤 5~6줄로 늘어 맨 아래 줄이 창 높이의 약 0.295까지 내려온다 → `PRESETS.hunt.area` 높이를 0.3에서 **0.35**로.
+- 보스 체력 막대가 생기면 버프창 전체가 37px 내려가고, 마우스를 버프 위에 두면 설명 창이 덮는다(12:11, 11:54). 이때 못 찾는 몇 초는 읽어 둔 시간으로 버틴다.
+- `track`은 켜기 전·끝난 뒤에 다른 아이콘을 0.80~0.83으로 잡는다 → `clip`으로 진짜 구간만 남긴 track 파일을 쓴다(재획비 11:50:50.122~12:20:48.594, 경쿠 ~12:20:58.600). `score`의 "있음/없음"도 이 파일로 가른다.
+
 **Files:**
 - Modify: `src/core/preset-data.js` (`rune` 뒤)
 - Modify: `src/core/targets.js` (`PRESETS`에 `hunt`, 필요하면 `HUNT_TPL_SKIPS`를 확인한 값으로)
@@ -1235,9 +1249,9 @@ Run: `node -e "for(const f of process.argv.slice(1)) console.log(f, 'data:image/
 `src/core/preset-data.js`의 `rune:[…],` 다음 줄에(각 `url`에 위 출력을 그대로):
 
 ```js
-// 재획(묶음 8): 실제 화면 공유(YYYY-MM-DD, 메이플 창 W×H)에서 켠 지 1분쯤 된 아이콘을 테두리째 잘랐다. 왼쪽 아래 작은 숫자·경쿠의 배수 글자는 비교에서 뺀다(PRESETS.hunt)
+// 재획(묶음 8): 실제 화면 공유(2026-12-02, 메이플 창 1366×796, 아이콘 32px)에서 켠 지 1분쯤 된 아이콘을 테두리째 잘랐다. 왼쪽 아래 작은 숫자·경쿠의 배수 글자·둥근 모서리는 비교에서 뺀다(PRESETS.hunt)
 huntPotion:'data:image/png;base64,…',   // 재물 획득의 비약(금색 병)
-huntCoupon:'data:image/png;base64,…',   // 경험치 쿠폰 ×4(흰 단풍잎). ×3도 배수 글자만 다르다 [사용자]
+huntCoupon:'data:image/png;base64,…',   // 경험치 쿠폰 ×3(흰 단풍잎). ×4도 배수 글자만 다르다고 본다 [사용자, ×4는 미확인]
 ```
 
 - [ ] **Step 2: `PRESETS.hunt` 넣기**
@@ -1360,7 +1374,7 @@ import { HUNT_TIMELINE } from './fixtures/hunt-timeline.js';
 
 test('실제 재획 한 번을 틱(0.5초) 순서로 넣으면: 세는 남은 시간이 실제와 맞고, 미리 알림 한 번(남은 9~11.5초), 끝 한 번(마지막 아이콘이 끝난 뒤 0~4초)', () => {
   const K = KINDS.hunt, t = { id: 'u1', kind: 'hunt', name: '재획', sayName: null, preset: 'hunt', enabled: true, threshold: HUNT_THRESHOLD, area: null, tpl: null, frameW: 0, frameH: 0, p: { leadSec: 10 } };
-  const st = newState(), ends = HUNT_TIMELINE.ends, last = Math.max(...Object.values(ends)); let cur = null, lastName = null, graceUntil = 0;
+  const st = newState(), ends = HUNT_TIMELINE.ends; let cur = null, lastName = null, graceUntil = 0;
   setHooks({
     readBuffTimer: () => ({ rect: null, read: cur.y == null ? null : { value: cur.y, text: String(cur.y) } }),
     readBuffMinutes: () => ({ rect: null, read: cur.m == null ? null : { value: cur.m, text: String(cur.m) } }),
@@ -1379,8 +1393,11 @@ test('실제 재획 한 번을 틱(0.5초) 순서로 넣으면: 세는 남은 �
   assert.deepEqual(evs.map(e => e[0]), ['pre', 'end']);
   const preLeft = Object.values(ends).map(E => (E - evs[0][1]) / 1000);
   assert.ok(preLeft.some(r => r >= 9 && r <= 11.5), `미리 알림 때 남은 ${preLeft}`);
-  const endLate = (evs[1][1] - last) / 1000;
-  assert.ok(endLate >= 0 && endLate <= 4, `끝 알림이 마지막 아이콘 끝보다 ${endLate}초 뒤`);
+  // 끝 알림은 노란 숫자로 구한 끝(ends)이 아니라 아이콘이 실제로 사라진 때와 비교한다. 2026-12-02 프레임에서 경쿠는 노란 숫자로 구한 끝보다
+  // 약 10초 늦게 사라졌다(같이 켠 버프 몇 개와 함께). 마지막으로 보인 때(lastSeen) 뒤 0~4초 안이면 맞다
+  const seen = Math.max(...Object.values(HUNT_TIMELINE.lastSeen));
+  const endLate = (evs[1][1] - seen) / 1000;
+  assert.ok(endLate >= 0 && endLate <= 4, `끝 알림이 마지막으로 보인 때보다 ${endLate}초 뒤`);
 });
 ```
 

@@ -155,12 +155,14 @@ if (cmd === 'score') {
 // 프레임마다 앱처럼 찾고(sim.detect, PRESETS.hunt) 찾은 자리에서 읽은 값. 시험은 이 값을 틱 순서로 hunt 종류에 넣는다
 if (cmd === 'timeline') {
   const [dir, out, ...names] = a, P = PRESETS.hunt, ends = Object.fromEntries(names.map(n => [n, json(path.join(dir, `truth-${n}.json`)).end])), list = [];
+  // 아이콘이 실제로 마지막으로 보인 때(clip한 track에서). 경쿠는 노란 숫자로 구한 끝보다 약 10초 늦게 사라졌다(2026-12-02)
+  const lastSeen = Object.fromEntries(names.map(n => [n, Math.max(...json(path.join(dir, `track-${n}.json`)).filter(o => o.score >= TRACK_MIN).map(o => o.t))]));
   for (const f of frames(dir)) {
     const d = load(f.file), { best: b } = detect(toGray(d.px, d.W * d.H), d.W, d.H, P.icons, P.scales, null, { px: d.px });
     const x = Math.max(0, Math.round(b.pos.x)), y = Math.max(0, Math.round(b.pos.y)), w = Math.min(d.W - x, Math.round(b.pos.w)), h = Math.min(d.H - y, Math.round(b.pos.h)), px = crop(d, x, y, w, h);
     const yv = D.ocrBuffTimer(px, w, h), mv = D.ocrBuffMinutes(px, w, h);
     list.push({ t: f.t, s: +b.score.toFixed(3), n: b.ig.name, y: yv && yv.value, m: mv && mv.value });
   }
-  fs.writeFileSync(out, `// 실제 재획 한 번(${new Date(list[0].t).toISOString().slice(0, 10)})의 프레임마다 내장 아이콘 일치도(s)·찾은 아이콘(n)·노란 숫자(y, 초)·작은 숫자(m, 분)(tests/tools/hunt-frames.mjs timeline).\n// ends: 아이콘마다 노란 숫자로 구한 끝 시각(ms)\nexport const HUNT_TIMELINE=${JSON.stringify({ ends, frames: list })};\n`);
+  fs.writeFileSync(out, `// 실제 재획 한 번(${new Date(list[0].t).toISOString().slice(0, 10)})의 프레임마다 내장 아이콘 일치도(s)·찾은 아이콘(n)·노란 숫자(y, 초)·작은 숫자(m, 분)(tests/tools/hunt-frames.mjs timeline).\n// ends: 아이콘마다 노란 숫자로 구한 끝 시각(ms), lastSeen: 아이콘이 마지막으로 보인 프레임 시각(ms)\nexport const HUNT_TIMELINE=${JSON.stringify({ ends, lastSeen, frames: list })};\n`);
   console.log(`${out}: ${list.length}프레임`);
 }
