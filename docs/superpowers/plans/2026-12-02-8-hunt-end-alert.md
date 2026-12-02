@@ -425,10 +425,21 @@ test('남은 시간을 한 번도 못 읽은 채 사라지면 마지막으로 �
   const h = hunt([]);
   h.run(5, () => blank);
   assert.deepEqual(h.run(9, () => ({ vis: false })), []);
+  assert.match(cardStatus(h.t, h.st, h.now(), ctx).sub, /안 보여요/);
   h.run(3, () => blank);                                       // 돌아옴
   const e0 = h.at(), gone = h.run(11, () => ({ vis: false }));
   assert.deepEqual(gone.map(e => e[0]), ['end']);
   assert.ok(gone[0][1] - (e0 - 0.5) >= 10, `마지막으로 본 뒤 ${gone[0][1] - (e0 - 0.5)}초`);
+});
+
+test('10분 미만에서 노란 숫자를 한 틱 못 읽고 작은 숫자를 "10"으로 한 번 잘못 읽어도 받아들이지 않는다(끝·미리 알림이 밀리지 않음)', () => {
+  const h = hunt([{ name: '재획비', end: 1800 }]);
+  h.run(1795);                                                 // 남은 5초, 미리 알림은 이미 울림
+  assert.deepEqual(h.run(0.5, () => ({ vis: true, name: '재획비', min: 10, yellow: null })), []);   // 한 틱 오독
+  assert.equal(h.st.assumed, false);
+  const evs = h.run(15);
+  assert.deepEqual(evs.map(e => e[0]), ['end']);
+  assert.ok(evs[0][1] <= 1803.5, `끝 ${evs[0][1]}초`);
 });
 
 test('묶기로 미리 당겨 알린 주기에도 끝 알림은 울린다', () => {
@@ -529,7 +540,7 @@ registerKind('hunt',{
     const was=st.present, evs=stepDetector(st,{...cfgView(t),holdUntil},hit,now);
     if(st.present) st.seen=true;
     if(hit) st.icon=(det.t&&det.t.name)||null;               // 지금 찾은 아이콘(내장 아이콘만 이름이 있다)
-    const o=st.present&&hit?hooks.readBuffTimer(source,det.pos):null; if(o&&o.read) st.lastText=o.read.text;
+    const o=st.present&&hit?hooks.readBuffTimer(source,det.pos):null; if(o&&o.read){ st.lastText=o.read.text; st.minCand=null; }   // 노란 숫자를 읽었으면 분 후보를 비운다(10분 경계의 '10'이 남아 오독 한 번으로 받아들여지지 않게)
     if(st.present&&hit&&!(o&&o.read)){ const m=hooks.readBuffMinutes(source,det.pos); stepMinutes(st,m&&m.read?m.read.value:null,now); }
     // 30분 버프는 처음 20분 동안 노란 숫자가 없으므로 '숫자 못 읽음'은 쓰지 않는다(버프와 같다)
     evs.push(...stepCountdown(st,cfgView(t),o&&o.read?o.read.value:null,now).filter(e=>e!=='unread'));
@@ -543,7 +554,7 @@ registerKind('hunt',{
     if(!st.present&&!st.seen) return NOT_SEEN;
     if(!st.present) return {text:'꺼져 있음',cls:'off',sub:''};
     const icon=st.icon?`${st.icon} 아이콘`:'아이콘';
-    if(st.remain==null) return {text:'켜짐',cls:'on',sub:`${icon} · 남은 시간 숫자를 아직 못 읽었어요`};
+    if(st.remain==null) return {text:'켜짐',cls:'on',sub:st.held?'아이콘이 안 보여요 · 남은 시간을 몰라 10초 넘게 안 보이면 끝으로 봐요':`${icon} · 남은 시간 숫자를 아직 못 읽었어요`};
     const rem=st.remain-(now-st.remainAt)/1000;
     if(st.assumed) return {text:`약 ${Math.max(0,Math.floor(rem/60))}분`,cls:'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 분으로 계속 세요':`${icon} · 작은 숫자로 분 단위만 알아요`};
     return {text:'남은 시간 '+fmt(rem),cls:rem<=t.p.leadSec?'alert':'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 시간으로 계속 세요':`${icon} · 숫자 ${st.lastText}`};
@@ -557,7 +568,7 @@ registerKind('hunt',{
 Run: `node --test tests/hunt.test.js`
 Expected: PASS 11
 
-시험이 실패하면 시험 기대값을 바꾸지 말고 원인부터 본다. 특히 `경쿠를 10분 늦게 켬`은 재획비가 사라지는 틱에 `st.minCand`가 재획비의 마지막 분(10)으로 남아 있어 경쿠의 `10`을 한 번에 받아들이는 경로다. 두 번째 미리 알림이 안 나오면 `stepMinutes`가 `alertedPre`를 되돌리는지 본다.
+시험이 실패하면 시험 기대값을 바꾸지 말고 원인부터 본다. 특히 `경쿠를 10분 늦게 켬`은 재획비가 끝난 뒤 경쿠의 노란 숫자(600 이하)를 두 번 읽어 받아들이고, 그 값이 미리 알림 초 + 5초보다 커서 새 주기로 보는 경로다(stepCountdown). 노란 숫자를 읽으면 분 후보(minCand)를 비운다(검토 2026-12-02).
 
 - [ ] **Step 7: 전체 시험**
 

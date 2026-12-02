@@ -38,7 +38,7 @@ registerKind('hunt',{
     const was=st.present, evs=stepDetector(st,{...cfgView(t),holdUntil},hit,now);
     if(st.present) st.seen=true;
     if(hit) st.icon=(det.t&&det.t.name)||null;               // 지금 찾은 아이콘(내장 아이콘만 이름이 있다)
-    const o=st.present&&hit?hooks.readBuffTimer(source,det.pos):null; if(o&&o.read) st.lastText=o.read.text;
+    const o=st.present&&hit?hooks.readBuffTimer(source,det.pos):null; if(o&&o.read){ st.lastText=o.read.text; st.minCand=null; }   // 노란 숫자를 읽었으면 분 후보를 비운다(10분 경계의 '10'이 남아 오독 한 번으로 받아들여지지 않게)
     if(st.present&&hit&&!(o&&o.read)){ const m=hooks.readBuffMinutes(source,det.pos); stepMinutes(st,m&&m.read?m.read.value:null,now); }
     // 30분 버프는 처음 20분 동안 노란 숫자가 없으므로 '숫자 못 읽음'은 쓰지 않는다(버프와 같다)
     evs.push(...stepCountdown(st,cfgView(t),o&&o.read?o.read.value:null,now).filter(e=>e!=='unread'));
@@ -52,7 +52,7 @@ registerKind('hunt',{
     if(!st.present&&!st.seen) return NOT_SEEN;
     if(!st.present) return {text:'꺼져 있음',cls:'off',sub:''};
     const icon=st.icon?`${st.icon} 아이콘`:'아이콘';
-    if(st.remain==null) return {text:'켜짐',cls:'on',sub:`${icon} · 남은 시간 숫자를 아직 못 읽었어요`};
+    if(st.remain==null) return {text:'켜짐',cls:'on',sub:st.held?'아이콘이 안 보여요 · 남은 시간을 몰라 10초 넘게 안 보이면 끝으로 봐요':`${icon} · 남은 시간 숫자를 아직 못 읽었어요`};
     const rem=st.remain-(now-st.remainAt)/1000;
     if(st.assumed) return {text:`약 ${Math.max(0,Math.floor(rem/60))}분`,cls:'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 분으로 계속 세요':`${icon} · 작은 숫자로 분 단위만 알아요`};
     return {text:'남은 시간 '+fmt(rem),cls:rem<=t.p.leadSec?'alert':'on',sub:st.held?'아이콘이 안 보여요 · 읽어 둔 시간으로 계속 세요':`${icon} · 숫자 ${st.lastText}`};

@@ -83,10 +83,21 @@ test('남은 시간을 한 번도 못 읽은 채 사라지면 마지막으로 �
   const h = hunt([]);
   h.run(5, () => blank);
   assert.deepEqual(h.run(9, () => ({ vis: false })), []);
+  assert.match(cardStatus(h.t, h.st, h.now(), ctx).sub, /안 보여요/);
   h.run(3, () => blank);                                       // 돌아옴
   const e0 = h.at(), gone = h.run(11, () => ({ vis: false }));
   assert.deepEqual(gone.map(e => e[0]), ['end']);
   assert.ok(gone[0][1] - (e0 - 0.5) >= 10, `마지막으로 본 뒤 ${gone[0][1] - (e0 - 0.5)}초`);
+});
+
+test('10분 미만에서 노란 숫자를 한 틱 못 읽고 작은 숫자를 "10"으로 한 번 잘못 읽어도 받아들이지 않는다(끝·미리 알림이 밀리지 않음)', () => {
+  const h = hunt([{ name: '재획비', end: 1800 }]);
+  h.run(1795);                                                 // 남은 5초, 미리 알림은 이미 울림
+  assert.deepEqual(h.run(0.5, () => ({ vis: true, name: '재획비', min: 10, yellow: null })), []);   // 한 틱 오독
+  assert.equal(h.st.assumed, false);
+  const evs = h.run(15);
+  assert.deepEqual(evs.map(e => e[0]), ['end']);
+  assert.ok(evs[0][1] <= 1803.5, `끝 ${evs[0][1]}초`);
 });
 
 test('묶기로 미리 당겨 알린 주기에도 끝 알림은 울린다', () => {
