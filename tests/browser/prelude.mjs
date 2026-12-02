@@ -5,7 +5,8 @@ import fs from "node:fs/promises";
 const ROOT = new URL("../../", import.meta.url);
 export const BASE = "http://127.0.0.1:8766/index.html";      // npm run dev:test. 검증 전용 포트. 평소 쓰는 8765 origin의 설정·내 소리를 지우지 않으려고 분리
 export async function open(taskSpace, opt = {}) {
-  const task = await taskSpace("target-list-verify");
+  // 시험 전용 작업 공간. 예전 이름 "target-list-verify"는 사용자가 다른 탭을 연 공간이 되어 있어(2026-12-02) 겹치지 않는 이름을 쓴다
+  const task = await taskSpace("maple-timer-browser-verify");
   const page = task.page("p1");
   await page.goto(new URL("/tests/browser/seed.html", BASE).href);   // 앱이 열려 있으면 IndexedDB 삭제가 막히므로, 앱이 없는 같은 origin 빈 페이지에서 비우고 시험 데이터를 넣는다
   await page.evaluate(async ({ seed, sounds }) => {                  localStorage.clear();
