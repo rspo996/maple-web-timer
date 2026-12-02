@@ -1,6 +1,6 @@
 // 시험용: 앱의 detectTemplate(src/app/detect-run.js)을 node에서 흉내 낸다. 브라우저 canvas 대신 회색조 배열로 줄이고 늘린다.
 // 대략 찾기(검색 크기마다 축소 검색 → 원본 크기로 다시 재기) → 후보 몇 곳(proposals) → 그 자리에서 크기 맞추기(sweepScales)
-import { toGray, prepTemplate, matchTemplate, matchTemplateTop, bandMask } from '../src/core/match.js';
+import { toGray, prepTemplate, matchTemplate, matchTemplateTop, bandMask, skipMask } from '../src/core/match.js';
 import { nearRect, proposals, sweepScales, pickScale } from '../src/core/scan.js';
 import { decodePng } from './png.js';
 
@@ -30,11 +30,13 @@ const scaleFor = (tw, th) => Math.min(1, Math.max(0.25, 14 / Math.min(tw, th)));
 // 아이콘({url, crop} 또는 {gray, w, h, crop})을 크기 s, 축소 k로 만든 템플릿(가장자리 crop, 숫자 띠 band를 뺌)
 export function iconGray(icon) {
   if (icon.gray) return icon;
-  const d = decodePng(icon.url); return { gray: toGray(d.px, d.W * d.H), w: d.W, h: d.H, crop: icon.crop || 0 };
+  const d = decodePng(icon.url); return { ...icon, gray: toGray(d.px, d.W * d.H), w: d.W, h: d.H, crop: icon.crop || 0 };
 }
 function tplOf(ig, s, k, band) {
   const m = ig.crop, iw = ig.w - 2 * m, ih = ig.h - 2 * m, T = resize(cut(ig.gray, ig.w, { x: m, y: m, w: iw, h: ih }), iw, ih, s * k);
-  return prepTemplate(T.g, T.w, T.h, band ? bandMask(T.w, T.h, band[0], band[1]) : undefined);
+  // ig.skip(재획 아이콘): 아이콘 크기 비율 사각형들을 빼고 비교한다(detect-run.js loadTpl과 같게). band가 있으면 그 띠도 함께 뺀다
+  const mask = ig.skip ? skipMask(T.w, T.h, band ? [[0, band[0], 1, band[1]], ...ig.skip] : ig.skip) : band ? bandMask(T.w, T.h, band[0], band[1]) : undefined;
+  return prepTemplate(T.g, T.w, T.h, mask);
 }
 // 화면(gray W×H)의 사각형 r 안에서 아이콘을 크기 s로 잰다 → {score, s, pos}. okAt(pos)가 있으면 앱처럼 상위 12자리 중 그것을 통과한 가장 높은 자리
 export function measureAt(img, W, H, ig, s, r, band, okAt = null) {
@@ -64,8 +66,9 @@ export function fillOk(px, W, H, pos, fill, [fx, fy] = [0.5, 0.5]) {
 // 앱처럼 찾기: 검색 크기 scales로 대략 찾고, 후보 자리에서 크기를 맞춘다. preset의 fill이 있으면 색 확인(px 필요)
 export function detect(img, W, H, icons, scales, band, { sweepMin = 0.4, px = null, preset = null } = {}) {
   const area = { x: 0, y: 0, w: W, h: H }, igs = icons.map(iconGray), seen = [];
-  const okAt = preset && preset.fill ? pos => fillOk(px, W, H, pos, preset.fill, preset.fillAt) : null;
-  const at = (ig, s, r) => measureAt(img, W, H, ig, s, r, band, okAt);
+  // 색 확인은 아이콘마다 정할 수 있다(재획: 재획비·경쿠). 없으면 내장 세트의 값(detect-run.js measureIn과 같게)
+  const okFor = ig => { const f = ig.fill || (preset && preset.fill); return f ? pos => fillOk(px, W, H, pos, f, ig.fillAt || (preset && preset.fillAt)) : null; };
+  const at = (ig, s, r) => measureAt(img, W, H, ig, s, r, band, okFor(ig));
   for (const ig of igs) for (const s of scales) seen.push({ ...at(ig, s, area), ig });
   let best = seen.reduce((a, b) => (b.score > a.score ? b : a));
   for (const pr of proposals(seen, sweepMin)) {

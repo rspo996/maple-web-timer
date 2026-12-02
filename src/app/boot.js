@@ -1,11 +1,12 @@
 /* 엔진 부팅: 화면(React)이 처음 그려진 뒤 App이 boot()를 한 번 부른다. 다른 모듈은 정의와 init*()만 둔다 */
 import '../core/idle.js';          // import하면 KINDS.idle이 등록된다. initTargets()가 저장소를 읽기 전에 모든 종류가 있어야 한다
 import '../core/cooldown.js';      // KINDS.cooldown
+import '../core/hunt.js';          // KINDS.hunt(재획, 묶음 8)
 import './dev-globals.js';
 import {setHooks} from '../core/hooks.js';
 import {Alerts} from './alerts.js';
 import {initCapture,src} from './capture.js';
-import {detectTemplate,loadTpl,readBuffTimer,readTimer,tick} from './detect-run.js';
+import {detectTemplate,loadTpl,readBuffMinutes,readBuffTimer,readTimer,tick} from './detect-run.js';
 import {manualInit,manualTick} from './manual.js';
 import {audioInit} from './audio.js';
 import {pipInit} from './pip.js';
@@ -27,7 +28,7 @@ let booted=false;
 export function boot(){
   if(booted) return; booted=true;
   // 순수 계산 쪽(core)이 부르는 화면·캡처 기능
-  setHooks({setNote,onTargetChanged,detectTemplate,readTimer,readBuffTimer,loadTpl,hasSource:()=>!!src});
+  setHooks({setNote,onTargetChanged,detectTemplate,readTimer,readBuffTimer,readBuffMinutes,loadTpl,hasSource:()=>!!src});
   initTargets(); initCapture(); initRegister(); initSounds();
   manualInit(); audioInit(); pipInit(); initVoice(); initVersion();
   renderWatch();

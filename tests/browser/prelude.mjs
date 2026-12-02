@@ -4,8 +4,17 @@
 import fs from "node:fs/promises";
 const ROOT = new URL("../../", import.meta.url);
 export const BASE = "http://127.0.0.1:8766/index.html";      // npm run dev:test. 검증 전용 포트. 평소 쓰는 8765 origin의 설정·내 소리를 지우지 않으려고 분리
+// 알림 문구는 __fake.spoken(브라우저 음성)으로 확인하므로 기본은 브라우저 음성으로 연다. public/voice에 미리 만든 음성(Gemini)이 있는 문구는
+// 앱이 그 파일을 틀어 spoken에 남지 않는다(2026-12-02 "재획 …"·"사냥 …" 음성이 생긴 뒤 hunt·hunt-manual이 깨짐). 음성 파일을 시험할 때는 { clips: true }
+const UI_KEY = "maple-web-timer-ui";
+function withBrowserVoice(opt) {
+  const seed = { ...(opt.seed || {}) }; if (opt.clips) return seed;
+  const u = typeof seed[UI_KEY] === "string" ? JSON.parse(seed[UI_KEY]) : seed[UI_KEY] || {};
+  seed[UI_KEY] = { voiceName: "browser", ...u }; return seed;
+}
 export async function open(taskSpace, opt = {}) {
-  const task = await taskSpace("target-list-verify");
+  // 시험 전용 작업 공간. 예전 이름 "target-list-verify"는 사용자가 다른 탭을 연 공간이 되어 있어(2026-12-02) 겹치지 않는 이름을 쓴다
+  const task = await taskSpace("maple-timer-browser-verify");
   const page = task.page("p1");
   await page.goto(new URL("/tests/browser/seed.html", BASE).href);   // 앱이 열려 있으면 IndexedDB 삭제가 막히므로, 앱이 없는 같은 origin 빈 페이지에서 비우고 시험 데이터를 넣는다
   await page.evaluate(async ({ seed, sounds }) => {                  localStorage.clear();
@@ -19,7 +28,7 @@ export async function open(taskSpace, opt = {}) {
       r.onsuccess = () => { const tx = r.result.transaction("sounds", "readwrite"), st = tx.objectStore("sounds"); for (const k of sounds) st.put({ name: k + ".wav", data: mk(), dur: 0.3 }, k); tx.oncomplete = () => { r.result.close(); res(); }; };
       r.onerror = () => rej(r.error);
     });
-  }, { seed: opt.seed || {}, sounds: opt.sounds || [] });
+  }, { seed: withBrowserVoice(opt), sounds: opt.sounds || [] });
   await page.goto(opt.url || BASE);
   await page.evaluate(await fs.readFile(new URL("tests/browser/fake-screen.js", ROOT), "utf8"));
   if (opt.connect) { await page.click("#btnConnect"); await page.waitForTimeout(opt.settleMs ?? 3000); }

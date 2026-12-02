@@ -152,6 +152,70 @@ export function ocrBuffTimer(rgba,W,H){
   m=/^\d{1,2}$/.exec(text); if(m&&+text<60) return {value:+text,text};      // 메이플은 60초 이상을 분:초로 쓴다
   return null;
 }
+/* ===== 버프 아이콘 왼쪽 아래 작은 흰 숫자(남은 분) 읽기 (묶음 8, 2026-12-02) =====
+   30분짜리 버프는 10분 넘게 남았으면 아이콘 왼쪽 아래에 검은 테두리의 작은 흰 숫자로 남은 분을 찍는다(10분 미만은 가운데 노란 숫자).
+   분은 노란 숫자처럼 올림한 남은 초를 60으로 나눠 내린 값이라, 노란 9:59가 나올 때까지 10이고 남은 초로 본 분 경계보다 약 1초 늦게 바뀐다(2026-12-02 모든 프레임).
+   노란 숫자와 다른 글꼴이라 글자 모양을 따로 둔다. 한 자리 숫자는 중첩 수일 수 있어 두 자리(10~99)만 받는다.
+   검은 테두리는 획의 상하좌우에만 있고 대각선 옆은 배경이 그대로 보인다. 그래서 밝은 픽셀을 8-연결로 묶으면 밝은 배경(아이콘 안쪽의 밝은 테두리 줄,
+   재획비의 흰 병, 경쿠의 잎, 회색 덮개 윗줄)이 숫자에 붙어 덩어리가 너무 커졌다(2026-12-02 실제 화면 공유: 21~29분은 숫자를 하나도 못 찾음).
+   밝은 픽셀을 4-연결 조각으로 나눠 상하좌우 이웃이 모두 밝거나 검은(글자 테두리) 조각만 남기고, 남은 조각을 8-연결로 묶는다 */
+// 실제 화면 공유(2026-12-02, 재획비·경쿠 ×3, 32px 아이콘, 2304프레임)에서 뽑은 모양(tests/tools/hunt-frames.mjs glyphs). 같은 숫자도 찍힌 자리에 따라 1px씩 달라 여러 모양을 둔다.
+// '2'의 둘째 모양: 재획비 26~29분(74프레임)에 '2' 위쪽 굽은 안쪽의 밝은 병 배경이 글자 테두리와 아이콘 왼쪽 테두리에 갇혀 글자에 붙었다
+export const BUFF_MIN_GLYPHS={
+  '0':['.####. #....# #....# #....# #....# #....# #....# #....# .####.'],
+  '1':['..# ### ..# ..# ..# ..# ..# ..# ..#'],
+  '2':['.####. #....# .....# .....# ....#. ..##.. .#.... #..... ######','.####. #....# .###.# ####.# ##..#. #.##.. .#.... #..... ######'],
+  '3':['.####. #....# .....# .....# ..###. .....# .....# #....# .####.'],
+  '4':['....#. ...##. ..#.#. .#..#. #...#. ###### ....#. ....#. ....#.'],
+  '5':['###### #..... #..... #####. .....# .....# .....# #....# .####.'],
+  '6':['..###. .#.... #..... #####. #....# #....# #....# #....# .####.'],
+  '7':['###### .....# ....#. ....#. ...#.. ...#.. ..#... ..#... .#....'],
+  '8':['.####. #....# #....# #....# .####. #....# #....# #....# .####.'],
+  '9':['.####. #....# #....# #....# #....# .##### .....# .....# .####.'],
+};
+// 찾을 자리(아이콘 크기 비율 [x0,y0,x1,y1]). 숫자는 32px 아이콘에서 늘 y 21~29라 아래 두 줄(숫자 밑 테두리, 아이콘 테두리)은 뺀다: 재획비 28분에 두 숫자의
+// 테두리와 아이콘 아래 테두리 사이에 갇힌 밝은 배경 3픽셀(y 29~30)이 '8'에 대각선으로 붙어 높이 10이 됐다(2026-12-02). 조각이 이 자리를 벗어나면 버린다
+const BM_REGION=[0,0.5,0.7,0.93];
+// 글자 픽셀 밝기 하한(획은 위 255 → 아래 약 196으로 어두워진다). 색은 픽셀마다 보지 않고 덩어리의 BM_WHITE 이상이 채도 BM_SAT 이하인지 본다:
+// 픽셀마다 보면 화면 공유 색 번짐으로 획 한 픽셀이 색을 띠어(채도 70 넘음, 2026-12-02 '29'의 2 왼쪽 아래, '21'의 1 아래쪽) 숫자가 끊겼다.
+// 획 아래쪽은 원래 옅은 파랑이다(2026-11-11 PNG 스크린샷 170,204,255). 흰 비율은 화면 공유(색을 줄임)에서 0.9 이상, 그 스크린샷의 '37'·'13'에서 0.68
+const BM_LUMA=170, BM_SAT=70, BM_WHITE=0.5;
+const BM_DARK=40;                      // 글자 테두리로 볼 밝기 상한. 실제 숫자 테두리는 29 이하였고, 60으로 올리면 재획비 28·29분에 밝은 병 배경 조각이 남아 숫자에 붙었다
+const BM_H=[0.12,0.3];                 // 숫자 덩어리 높이 / 아이콘 높이
+// 받아들일 글자 거리(glyphGrid 칸마다 덮인 비율 차의 합, 6px 너비 숫자는 다른 픽셀 수). 실제 화면 공유(2026-12-02)의 숫자 덩어리 4774개는 모두 글자표와 0이었고,
+// 서로 다른 숫자는 '3'·'8'이 5, '0'·'8'이 6으로 가깝다. 그 절반 아래만 받아 일그러진 3을 8로 읽지 않게 한다(노란 숫자의 12를 쓰면 다른 숫자도 받아들인다)
+const BM_MAX_DIST=2;
+let BM_GRIDS=null;
+const bmGrids=()=>BM_GRIDS||(BM_GRIDS=Object.entries(BUFF_MIN_GLYPHS).flatMap(([ch,list])=>list.map(s=>{ const rows=s.split(' '); return {ch,g:glyphGrid((x,y)=>rows[y][x]==='#',rows[0].length,rows.length)}; })));
+// 아이콘 상자(RGBA, W×H)의 왼쪽 아래 자리에서 테두리 친 흰 글자 덩어리 중 숫자 높이인 것을 왼쪽부터. 각각 {w,h,on(x,y)}
+export function buffMinuteBlobs(rgba,W,H){
+  const x0=Math.floor(W*BM_REGION[0]), y0=Math.floor(H*BM_REGION[1]), x1=Math.ceil(W*BM_REGION[2]), y1=Math.ceil(H*BM_REGION[3]), N=W*H;
+  const L=new Float32Array(N), white=new Uint8Array(N), lab=new Int32Array(N).fill(-1), keep=new Uint8Array(N), comps=[];
+  for(let i=0,j=0;i<N;i++,j+=4){ const r=rgba[j], g=rgba[j+1], b=rgba[j+2]; L[i]=0.299*r+0.587*g+0.114*b; white[i]=Math.max(r,g,b)-Math.min(r,g,b)<=BM_SAT?1:0; }
+  for(let i=0;i<N;i++){ if(L[i]<BM_LUMA||lab[i]>=0) continue;                  // ① 4-연결 조각: 자리 안에 있고 상하좌우가 밝거나 검으면 남긴다(상자 밖 이웃은 보지 않는다)
+    const st=[i], px=[]; let ok=true; lab[i]=0;
+    while(st.length){ const k=st.pop(), x=k%W, y=(k-x)/W; px.push(k); if(x<x0||x>=x1||y<y0||y>=y1) ok=false;
+      for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){ if(nx<0||ny<0||nx>=W||ny>=H) continue; const n=ny*W+nx;
+        if(L[n]>=BM_LUMA){ if(lab[n]<0){ lab[n]=0; st.push(n); } } else if(L[n]>=BM_DARK) ok=false; } }
+    if(ok) for(const k of px) keep[k]=1; }
+  lab.fill(-1);
+  for(let i=0;i<N;i++){ if(!keep[i]||lab[i]>=0) continue;                       // ② 남은 픽셀을 8-연결로 묶는다
+    const c={l:W,r:-1,t:H,b:-1,px:[]}, st=[i]; lab[i]=comps.length;
+    while(st.length){ const k=st.pop(), x=k%W, y=(k-x)/W; c.px.push(k); if(x<c.l)c.l=x; if(x>c.r)c.r=x; if(y<c.t)c.t=y; if(y>c.b)c.b=y;
+      for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const nx=x+dx, ny=y+dy; if(nx<0||ny<0||nx>=W||ny>=H) continue; const n=ny*W+nx; if(keep[n]&&lab[n]<0){ lab[n]=comps.length; st.push(n); } } }
+    comps.push(c); }
+  return comps.filter(c=>{ const ch=c.b-c.t+1; return ch>=BM_H[0]*H&&ch<=BM_H[1]*H&&c.px.reduce((s,k)=>s+white[k],0)>=BM_WHITE*c.px.length; }).sort((p,q)=>p.l-q.l)
+    .map(c=>{ const set=new Set(c.px); return {w:c.r-c.l+1,h:c.b-c.t+1,on:(x,y)=>set.has((c.t+y)*W+c.l+x)}; });
+}
+// 남은 분을 읽어 {value(분), text} 반환. 숫자 덩어리가 둘이 아니거나 글자표와 멀면 null
+export function ocrBuffMinutes(rgba,W,H){
+  const blobs=buffMinuteBlobs(rgba,W,H); if(blobs.length!==2) return null;
+  let text='';
+  for(const b of blobs){ const g=glyphGrid(b.on,b.w,b.h); let best=null;
+    for(const G of bmGrids()){ let d=0; for(let i=0;i<g.length;i++) d+=Math.abs(g[i]-G.g[i]); if(!best||d<best.d) best={d,ch:G.ch}; }
+    if(!best||best.d>BM_MAX_DIST) return null; text+=best.ch; }
+  return /^[1-9]\d$/.test(text)?{value:+text,text}:null;
+}
 // 읽은 숫자로 남은 시간 갱신. 잘못 읽은 값 하나로 알림이 울리지 않도록, 예상값과 맞거나 두 번 연속 일치할 때만 받아들임
 export const UNREAD_MS=20000;   // 켜져 있는데 이만큼 숫자를 못 읽으면 미리 알림을 못 하므로 한 번 알림
 // covered: 숫자 칸을 다른 글자가 덮어 못 읽었음(ocrSevenSeg의 {covered:true}). 그동안은 “못 읽음”을 세지 않는다

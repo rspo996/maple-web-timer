@@ -14,6 +14,27 @@ export const BUILTIN={
 };
 export const thresholdFixed=t=>!!(BUILTIN[t.id]&&BUILTIN[t.id].fixedThreshold);
 // 내장 기본 아이콘 세트. 저장하지 않는 코드 상수. 아이콘 이미지는 preset-data.js
+// 재획(묶음 8) 아이콘을 잴 때 뺄 자리(아이콘 크기 비율 [x0,y0,x1,y1]). 마스크 하나(b)를 처음부터 끝까지 쓴다: 위 띠(높이 0~0.27)와 오른쪽 아래(높이 0.78~1, 너비 0.62~1)만 잰다.
+// 뺄 자리: 가운데 노란 숫자 띠(0.27~0.78), 왼쪽 아래 작은 분 숫자(실제 화면 너비 0~0.5, 높이 0.625~0.97), 경쿠 배수의 숫자 상자(×3의 '3', 너비 0.75~0.9, 높이 0.1~0.35),
+// 네 모서리 3×3(둥근 모서리로 게임 화면이 들어온다). 2026-12-02 실제 화면 공유 2372프레임(메이플 창 1366×796, 아이콘 32px, tests/tools/hunt-frames.mjs score)에서 정했다:
+//  - 가운데 그림을 재는 마스크(예전 a: 10분 이상용)는 시간만큼 아래에서 차오르는 회색 덮개의 경계가 그림을 지나는 동안 진짜 점수가 떨어졌다(남은 15~10분 5%분위 0.81~0.82).
+//    10분 미만에는 노란 숫자 때문에 못 쓴다. 이 마스크 하나로 가린 것 없는 프레임의 진짜 최저가 0.898이었다(덮개 경계가 위 띠를 지나는 마지막 8분 포함)
+//  - 배수 글자 전체(너비 0.45~1)를 빼면 경쿠가 1번째 줄의 남색 스킬 아이콘 같은 다른 파란 아이콘과 구별되지 않았다(아래 색 확인을 해도 다른 자리 0.876).
+//    그래서 '×' 상자는 남기고 숫자 상자만 뺀다. ×4도 숫자만 다르다고 본다 [사용자. ×4 프레임은 아직 없다]
+// 직접 등록한 아이콘(KINDS.hunt.tplVariants)과 내장 아이콘이 같이 쓴다
+export const HUNT_TPL_SKIPS={b:[[0,0.27,1,0.78],[0,0.58,0.62,1],[0.72,0,1,0.42],[0,0,0.1,0.1],[0.9,0,1,0.1],[0,0.9,0.1,1],[0.9,0.9,1,1]]};
+let huntIcons=null;
+// 내장 아이콘의 색 확인(직접 등록한 아이콘은 하지 않는다). 위 마스크를 회색으로만 재면 다른 아이콘이 재획비 0.77·경쿠 0.86까지 맞아 정해진 자리 색을 본다.
+// 덮개에 덮이면 색이 바래므로 비율로 본다. 2026-12-02 실제 화면 공유: 진짜 자리에서 재획비 1781프레임 모두, 경쿠 1802프레임 중 1801프레임 통과(못 통과한 하나는
+// 버프창 전체가 노란 스킬 빛에 덮인 12:04:37). 색 확인 뒤 다른 자리 최고 재획비 0.737·경쿠 0.680
+const HUNT_FILL={
+  // 금색 병마개 가운데: 처음 (205,173,40), 덮이면 (114,108,59). 진짜는 (r-b)/r ≥ 0.35, (g-b)/g ≥ 0.39, g/r 0.78~1.11. 주황·빨강 아이콘은 g/r 0.6 안팎, 크림색은 (r-b)/r 0.2 안팎
+  재획비:{fillAt:[0.5,0.18], fill:(r,g,b)=>r-b>=0.25*r&&g-b>=0.3*g&&g>=0.7*r&&g<=1.25*r},
+  // 왼쪽 위 파란 바탕: 처음 (89,123,222), 덮이면 (60,83,148). 파란 정도 (2b-r-g)/b가 진짜 0.87 이상, 회색으로 0.78 넘게 맞던 남색·청록 스킬 아이콘은 0.54~0.70.
+  // (파란 정도 0.81로 통과하는 남색 아이콘도 하나 있었지만 '×' 상자까지 재면 회색 점수가 0.68 아래였다)
+  // 보라 아이콘은 파란 정도가 높아도 g < r이라 g ≥ r - 0.1b에서 걸린다(진짜 (g-r)/b는 0.01 이상)
+  경쿠:{fillAt:[0.25,0.18], fill:(r,g,b)=>2*b-r-g>=0.8*b&&g>=r-0.1*b},
+};
 export const PRESETS={
   // sweep: 대략 찾은 자리에서 크기를 2%씩 바꿔 가장 잘 맞는 크기를 찾아 기억한다(core/scan.js). 메이플 UI 크기 설정에 따라 아이콘이 검색 크기 사이에 걸려도 찾는다
   // fill·fillAt: 숫자 띠 바로 위 가운데(가로 0.5, 세로 0.23)가 보라색이어야 야누스. 숫자 띠를 빼고 회색으로만 비교하면 버프 줄 가장자리 같은 엉뚱한 자리가
@@ -28,6 +49,10 @@ export const PRESETS={
   // (tests/match.test.js. 실제 화면의 룬이 실시간 화면 공유 압축으로 가운데 색이 바래는지는 [추정: 안 바랜다] — 룬이 뜬 화면으로 확인 필요)
   rune:{scales:[1,1.25,1.5], area:f=>({x:0,y:0,w:Math.round(f.w*0.35),h:Math.round(f.h*0.4)}), get icons(){ return PRESET_ICONS.rune; },
     fill:(r,g,b)=>r>=160&&b>=200&&g<=170&&b-g>=70, fillOnly:true},
+  // 재획(묶음 8): 재물 획득의 비약·경쿠(32×32, w·h는 찾은 상자 크기). 아이콘마다 HUNT_TPL_SKIPS의 마스크로 재고 HUNT_FILL로 색을 본다. 검색 배율·크기 맞추기는 솔 야누스와 같고(버프창 = 화면 오른쪽 위),
+  // 높이는 0.35(2026-12-02: 버프 줄이 5~6줄로 늘어 맨 아래 줄이 창 높이의 약 0.295까지 내려왔다)
+  hunt:{scales:[1,1.25,1.5], sweep:true, area:f=>({x:Math.round(f.w*0.35),y:0,w:Math.round(f.w*0.65),h:Math.round(f.h*0.35)}),
+    get icons(){ return huntIcons||(huntIcons=[['재획비',PRESET_ICONS.huntPotion],['경쿠',PRESET_ICONS.huntCoupon]].flatMap(([name,url])=>Object.entries(HUNT_TPL_SKIPS).map(([vid,skip])=>({name,url,w:32,h:32,vid,skip,...(HUNT_FILL[name]||{})})))); }},
 };
 // 내장 아이콘 × 검색 크기 후보. 아이콘에 scales가 있으면 그 크기만(실제 배율에서 자른 룬 16×16은 크기 1 하나, 2026-11-28)
 export const presetCands=P=>P.icons.flatMap(p=>(p.scales||P.scales).map(s=>({...p,s})));
@@ -54,6 +79,7 @@ export function normalizeTarget(t){
   if(thresholdFixed(o)) o.threshold=BUILTIN[o.id].threshold;   // 저장된 예전 값(0.75 등)도 고정값으로 바꾼다
   o.preset=PRESETS[o.preset]?o.preset:null;
   if(!o.preset&&BUILTIN[o.id]&&BUILTIN[o.id].preset) o.preset=BUILTIN[o.id].preset;   // 내장 아이콘이 나중에 생긴 내장 대상(룬, 2026-11-10). 직접 등록한 아이콘(tpl)이 있으면 그것이 우선
+  const kd=KINDS[o.kind]; if(!o.preset&&kd&&kd.defaultPreset&&PRESETS[kd.defaultPreset]) o.preset=kd.defaultPreset;   // 내장 아이콘이 나중에 생긴 종류(재획, 2026-12-02). 직접 등록한 아이콘이 있으면 그것이 우선
   o.frameW=Math.max(0,Math.round(+o.frameW)||0); o.frameH=Math.max(0,Math.round(+o.frameH)||0);
   o.area=validRect(o.area)?{x:+o.area.x,y:+o.area.y,w:+o.area.w,h:+o.area.h}:null;
   o.tpl=o.tpl&&typeof o.tpl.url==='string'&&o.tpl.w>0&&o.tpl.h>0?{url:o.tpl.url,w:o.tpl.w,h:o.tpl.h}:null;
@@ -157,7 +183,9 @@ export function addKindTarget(store,kind){
   let name;
   if(k.numbered){ let n=1; while(taken(`${base} ${n}`)) n++; name=`${base} ${n}`; }   // 설치기 1, 설치기 2 …
   else { name=base; let n=2; while(taken(name)) name=`${base} ${n++}`; }
-  const t=newTarget(makeId(store),kind,name,k.defaultThreshold!=null?{threshold:k.defaultThreshold}:undefined); store.targets.push(t); return {ok:true,target:t};
+  const extra={}; if(k.defaultThreshold!=null) extra.threshold=k.defaultThreshold;
+  if(k.defaultPreset&&PRESETS[k.defaultPreset]) extra.preset=k.defaultPreset;   // 내장 아이콘이 있으면 등록 없이 자동 검색(재획)
+  const t=newTarget(makeId(store),kind,name,extra); store.targets.push(t); return {ok:true,target:t};
 }
 
 /* ----- 이름 바꾸기·순서·삭제 (순수. 화면 처리는 app/cards.js) ----- */
