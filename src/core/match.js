@@ -136,15 +136,15 @@ export function stripScore(rgba, W, sp, x, y){
   return out;
 }
 // 원본 크기 화면에서 회색 점수(tp) 상위 12자리를 고르고, 그 둘레 1px까지 색·띠별 점수(sp)로 다시 재서 가장 높은 자리
-export function findStrips(rgba, gray, W, H, tp, sp){ return bestStrip(rgba,W,H,sp,matchTemplateTop(gray,W,H,tp,12),1); }
+export function findStrips(rgba, gray, W, H, tp, sp, ok){ return bestStrip(rgba,W,H,sp,matchTemplateTop(gray,W,H,tp,12),1,ok); }
 // 넓은 영역용: k배로 줄인 회색 화면(w×h)에서 후보 30자리를 고르고, 원본 rgba(W×H)에서 줄여서 생긴 오차만큼 둘레를 다시 잰다
-export function findStripsSmall(rgba, W, H, small, w, h, k, tp, sp){
-  return bestStrip(rgba,W,H,sp,matchTemplateTop(small,w,h,tp,30).map(m=>({x:Math.round(m.x/k),y:Math.round(m.y/k)})),Math.ceil(1/k)); }
-// 후보 자리들([{x,y}]) 둘레 ±R에서 가장 높은 자리
-export function bestStrip(rgba, W, H, sp, cands, R){
+export function findStripsSmall(rgba, W, H, small, w, h, k, tp, sp, ok){
+  return bestStrip(rgba,W,H,sp,matchTemplateTop(small,w,h,tp,30).map(m=>({x:Math.round(m.x/k),y:Math.round(m.y/k)})),Math.ceil(1/k),ok); }
+// 후보 자리들([{x,y}]) 둘레 ±R에서 가장 높은 자리. ok(rgba,W,x,y,w,h)가 있으면 그것을 통과한 자리만(무늬가 같고 색만 다른 아이콘 거르기)
+export function bestStrip(rgba, W, H, sp, cands, R, ok){
   let best={score:0,x:0,y:0}; const seen=new Set();
   for(const c of cands) for(let y=Math.max(0,c.y-R);y<=Math.min(H-sp.h,c.y+R);y++) for(let x=Math.max(0,c.x-R);x<=Math.min(W-sp.w,c.x+R);x++){
     const k=y*W+x; if(seen.has(k)) continue; seen.add(k);
-    const s=stripScore(rgba,W,sp,x,y); if(s>best.score) best={score:s,x,y}; }
+    const s=stripScore(rgba,W,sp,x,y); if(s>best.score&&(!ok||ok(rgba,W,x,y,sp.w,sp.h))) best={score:s,x,y}; }
   return best;
 }

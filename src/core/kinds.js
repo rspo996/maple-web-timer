@@ -172,7 +172,7 @@ registerKind('rune',{
   actions:[
     {key:'map',label:'미니맵 자리 지정',run:t=>hooks.startExtraRegister(t,'map')},
     {key:'mapClear',label:'미니맵 지정 풀기',visible:t=>!!t.p.map,run(t){ delete t.p.map; hooks.onTargetChanged(t,'map'); hooks.setNote(`${t.name} 미니맵 지정을 풀었어요`,'info'); }},
-    {key:'rest',label:'룬 쉬는 버프 등록',run:t=>hooks.startExtraRegister(t,'rest')},
+    {key:'rest',label:'룬 쉬는 버프 직접 등록',run:t=>hooks.startExtraRegister(t,'rest')},
     {key:'restClear',label:'쉬는 버프 지우기',visible:t=>!!t.p.rest,run(t,st){ delete t.p.rest; st.restOn=false; hooks.onTargetChanged(t,'rest'); hooks.setNote(`${t.name} 쉬는 버프를 지웠어요`,'info'); }},
   ],
   events:[
@@ -182,7 +182,7 @@ registerKind('rune',{
   step(t,st,det,source,now){ const evs=stepDetector(st,cfgView(t),det.score>=t.threshold,now); if(st.present) st.seen=true; return evs.map(e=>e==='appear-unknown'?'appear':e); },
   status(t,st,now,ctx){
     const c=commonStatus(KINDS.rune,t,ctx); if(c) return c;
-    if(st.restOn) return {text:'룬 쉬는 중',cls:'off',sub:'룬 버프가 켜져 있어 찾지 않아요 · 버프가 꺼지면 다시 찾아요'};
+    if(st.restOn) return {text:'룬 쉬는 중',cls:'off',sub:'룬을 쓴 뒤의 버프가 켜져 있어 찾지 않아요 · 버프가 꺼지면 다시 찾아요'};
     const stale=(o,what)=>favStale(o,ctx.frame)?`${what} 지정 때와 화면 크기가 달라요 · 다시 지정해 주세요`:'';
     const sub=stale(t.p.map,'미니맵')||stale(t.p.rest,'쉬는 버프')||(t.p.map&&isPresetMode(t)?'지정한 미니맵 안에서만 찾아요':'');
     return {text:st.present?'룬 있음!':'룬 없음',cls:st.present?'alert':'off',sub};

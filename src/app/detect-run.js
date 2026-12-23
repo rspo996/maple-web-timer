@@ -9,6 +9,7 @@ import {planGroup} from '../core/alerts-core.js';
 import {newState,ocrBuffMinutes,ocrBuffTimer,ocrSevenSeg} from '../core/detect-core.js';
 import {BUFF_TPL_THRESHOLD,KINDS,isPresetMode,sayName} from '../core/kinds.js';
 import {buffListArea} from '../core/install.js';
+import {REST_SCALES,RUNE_REST_ICON,restIsGray} from '../core/rune-rest.js';
 import {bandMask,diamondMask,findStrips,findStripsSmall,matchTemplate,matchTemplateTop,prepStrips,prepTemplate,skipMask,toGray} from '../core/match.js';
 import {nearRect,pickScale,proposals,scanSlice,sweepScales} from '../core/scan.js';
 import {scratch} from '../core/scratch.js';
@@ -26,7 +27,7 @@ export function scaleFor(tw,th,px=14){ return Math.min(1,Math.max(0.25,px/Math.m
 // band([lo,hi])를 주면 그 가운데 행 띠를 빼고 비교하는 템플릿을 만들고, 축소 검색 뒤 다시 잴 원본 크기 템플릿(full)도 같이 만든다.
 // 아이콘의 shape가 'diamond'(내장 룬)면 마름모 안쪽만 비교한다(모서리의 미니맵 배경은 맵마다 다름)
 export function loadTpl(t,band){
-  const sk=t.skip||null, s=t.s||1, key=t.url+"@"+s+(band?"#"+band.join(","):"")+(t.shape?"#"+t.shape:"")+(t.strips?"#strips"+(t.px||""):"")+(sk?"#"+JSON.stringify(sk):""); const ca=tplCache[key]; if(ca) return ca.ready?ca:null;
+  const sk=t.skip||null, s=t.s||1, key=t.url+"@"+s+(band?"#"+band.join(","):"")+(t.shape?"#"+t.shape:"")+(t.strips?"#strips"+(t.px||""):"")+(t.fullRes?"#full":"")+(sk?"#"+JSON.stringify(sk):""); const ca=tplCache[key]; if(ca) return ca.ready?ca:null;
   const ent={ready:false}; tplCache[key]=ent;
   const img=new Image(); img.onload=()=>{
     const m=t.crop||0, iw=img.width-2*m, ih=img.height-2*m;
@@ -39,7 +40,7 @@ export function loadTpl(t,band){
     let full=null;
     if((band||sk)&&k<1){ const fw=Math.max(4,Math.round(iw*s)), fh=Math.max(4,Math.round(ih*s)); full=prepTemplate(draw(fw,fh),fw,fh,maskOf(fw,fh)); }
     // strips(직접 등록한 버프): 숫자 띠 위·아래를 색 채널째로 따로 비교할 값. 드래그에 섞이는 테두리·옆 아이콘 때문에 가장자리 10%는 뺀다
-    const strips=t.strips&&band?prepStrips(drawPx(iw,ih),iw,ih):null;
+    const sw=Math.max(4,Math.round(iw*s)), sh=Math.max(4,Math.round(ih*s)), strips=t.strips&&band?prepStrips(drawPx(sw,sh),sw,sh):null;   // 내장 그림은 검색 크기 s로 늘려 잰다(직접 등록은 s=1)
     Object.assign(ent,{k,m:m*s,ready:true,gray,full,strips},prepTemplate(gray,w,h,maskOf(w,h)));
   }; img.src=t.url; return null;
 }
@@ -73,8 +74,8 @@ function measureIn(source,c,tp,r,P,t){
   const rgba=wctx.getImageData(0,0,W,H).data, gray=toGray(rgba,W*H);
   if(tp.strips){ let b;
     if(tp.k<1){ const rw=Math.round(r.w), rh=Math.round(r.h); work.width=rw; work.height=rh; wctx.drawImage(source,r.x,r.y,rw,rh,0,0,rw,rh);
-      b=findStripsSmall(wctx.getImageData(0,0,rw,rh).data,rw,rh,gray,W,H,tp.k,tp,tp.strips); }
-    else b=findStrips(rgba,gray,W,H,tp,tp.strips);
+      b=findStripsSmall(wctx.getImageData(0,0,rw,rh).data,rw,rh,gray,W,H,tp.k,tp,tp.strips,c.ok); }
+    else b=findStrips(rgba,gray,W,H,tp,tp.strips,c.ok);
     return {score:b.score,t:c,pos:{x:r.x+b.x,y:r.y+b.y,w:c.w,h:c.h}}; }
   // 한 자리를 원본 크기로 다시 재고(refineAt) 상자로
   const at=m=>{ let score=m.score, x=r.x+m.x/tp.k, y=r.y+m.y/tp.k;
@@ -153,14 +154,17 @@ export const SWEEP_GAP_MS=2000, WIDE_REST=10;
 export const REST_CHECK_MS=5000;
 export function detectRune(t,source){
   const st=stateOf(t.id), r=t.p.rest, now=Date.now();
-  if(!r||r.frameW!==frame.w||r.frameH!==frame.h){ st.restOn=false; return detectTemplate(t,source); }
   if(now-(st.restAt||0)>=REST_CHECK_MS){
-    const c={url:r.url,w:r.w,h:r.h,px:24,strips:true}, tp=loadTpl(c,KINDS.buff.timerBand);
-    if(tp){ st.restAt=now; let hit=null;
+    // 직접 등록한 그림이 있으면(화면 크기가 같을 때) 그것, 없으면 내장 그림을 크기 후보마다(지난번에 맞은 크기부터)
+    const cands=r&&r.frameW===frame.w&&r.frameH===frame.h?[{url:r.url,w:r.w,h:r.h,px:24,strips:true}]
+      :[st.restS,...REST_SCALES].filter((s,i,a)=>s&&a.indexOf(s)===i).map(s=>({...RUNE_REST_ICON,s,px:24,strips:true,ok:restIsGray}));
+    let hit=null, ready=false;
+    for(const c of cands){ const tp=loadTpl(c,KINDS.buff.timerBand); if(!tp) continue; ready=true;
       for(const a of [favArea(),buffListArea(frame.w,frame.h)].filter(Boolean)){
         for(const rc of [st.restPos&&nearRect(st.restPos,a),a].filter(Boolean)){ const m=measureIn(source,c,tp,rc,null,{tpl:true}); if(m.score>=BUFF_TPL_THRESHOLD){ hit=m; break; } }
         if(hit) break; }
-      st.restOn=!!hit; st.restPos=hit?hit.pos:null; }
+      if(hit){ st.restS=c.s||null; break; } }
+    if(ready){ st.restAt=now; st.restOn=!!hit; st.restPos=hit?hit.pos:null; }
   }
   return st.restOn?{score:0,pos:null}:detectTemplate(t,source);
 }
@@ -185,6 +189,7 @@ export function readTimer(source, p){
   return {rect:{x:x0,y:y0,w:W,h:H}, read:ocrSevenSeg(wctx.getImageData(0,0,W,H).data,W,H)};
 }
 // 버프 아이콘 상자(찾은 자리 p)를 원본 해상도로 잘라 가운데 노란 남은 시간 숫자 읽기(2026-11-11)
+export function grabIcon(source,r){ const cv=document.createElement('canvas'); cv.width=r.w; cv.height=r.h; cv.getContext('2d').drawImage(source,r.x,r.y,r.w,r.h,0,0,r.w,r.h); return cv.toDataURL('image/png'); }
 export function readBuffTimer(source, p){
   const x0=Math.max(0,Math.round(p.x)), y0=Math.max(0,Math.round(p.y)), W=Math.min(Math.round(p.x+p.w),frame.w)-x0, H=Math.min(Math.round(p.y+p.h),frame.h)-y0;
   if(W<8||H<8) return null;

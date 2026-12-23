@@ -16,7 +16,7 @@ const menu = await ev(() => [...document.querySelectorAll("#addMenu button")].ma
 check("메뉴: 다른 알림에 사냥 멈춤·설치기 쿨타임", menu.includes("사냥 멈춤") && menu.includes("설치기 쿨타임"), menu);
 await ev(() => [...document.querySelectorAll("#addMenu button")].find(b => b.textContent === "설치기 쿨타임").click());
 await wait(800);
-check("추가: 설치기 1, 등록 배너", (await banner()) === "설치기 1 ① 퀵슬롯에서 쿨타임 없이 밝게 보이는 스킬 아이콘 하나만 꼭 맞게 드래그하세요", await banner());
+check("추가: 설치기 1, 등록 배너", (await banner()) === "설치기 1 ① 퀵슬롯의 스킬 아이콘 하나만 꼭 맞게 드래그하세요(쿨타임 숫자가 떠 있어도 돼요)", await banner());
 
 // 2) 어두운 상태로 등록하면 거절, 밝을 때 등록
 await ev(() => __fake.shade("skill", 0.7)); await wait(400); await page.click("#btnRetake"); await wait(600);
@@ -28,7 +28,7 @@ const reg = await ev(() => { const t = store.targets.find(x => x.kind === "coold
 check("등록: 검색 영역은 사방 8px, 기준값 0.7, 안내", J(reg.area) === J({ x: 592, y: 642, w: 48, h: 48 }) && reg.tpl && reg.th === 0.7 && reg.note.startsWith("설치기 1 등록했어요"), reg);
 await wait(1500);
 const r0 = await st();
-check("밝음: 쓸 수 있음, 일치도(기준값 0.7 이상)·밝기 표시, 기준 미확인", r0.status === "쓸 수 있음" && parseFloat(r0.score) >= 0.7 && /· 밝기 (0\.9\d|1\.\d\d) ·/.test(r0.score) && r0.score.includes("쿨타임 기준 미확인"), r0);
+check("밝음: 쓸 수 있음, 일치도(기준값 0.7 이상)·밝기 표시, 기준 미확인", r0.status === "쓸 수 있음" && parseFloat(r0.score) >= 0.7 && /· 밝기 (0\.9\d|1\.\d\d) ·/.test(r0.score) && r0.sub.startsWith("쿨타임 숫자가 뜨면"), r0);
 
 // 3) 지속시간 0:20, 미리 알림 5초
 await ev(() => { const t = store.targets.find(x => x.kind === "cooldown"), c = document.querySelector(`#card-${t.id}`);

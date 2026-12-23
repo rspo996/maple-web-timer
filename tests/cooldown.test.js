@@ -245,7 +245,7 @@ test('KINDS.cooldown.status: 스펙 3.1 표', () => {
   assert.equal(S(cdT(), {}, { ...LIVE, frame: { w: 1920, h: 1080 } }).text, '다시 등록 필요');
   assert.equal(S(cdT(), { seen: false }).text, '아직 못 찾음');
   assert.deepEqual(S(cdT(), { seen: true, cur: 'ready', unknownSince: now - 5000 }), { text: '아이콘 확인 중', cls: 'off', sub: '퀵슬롯 페이지가 바뀌었는지 보세요' });
-  assert.deepEqual(S(cdT(), { seen: true, cur: 'ready' }), { text: '쓸 수 있음', cls: 'on', sub: '쿨타임 기준 미확인 · 스킬을 쓰고 “쿨타임 중 찍기”' });
+  assert.deepEqual(S(cdT(), { seen: true, cur: 'ready' }), { text: '쓸 수 있음', cls: 'on', sub: '쿨타임 숫자가 뜨면 쿨타임 중으로 봐요 · 숫자를 꺼 뒀으면 스킬을 쓰고 “쿨타임 중 찍기”' });
   assert.deepEqual(S(cdT(), { seen: true, cur: 'dim', usedAt: now - 42_000 }), { text: '쿨타임 중 · 00:42 경과', cls: 'on', sub: '사라지기까지 00:18' });
   assert.equal(S(cdT(), { seen: true, cur: 'dim', usedAt: now - 52_000 }).cls, 'alert');
   assert.equal(S(cdT(), { seen: true, cur: 'dim', usedAt: now - 55_000, alertedPre: true }).sub, '곧 사라져요 알림을 울렸어요');

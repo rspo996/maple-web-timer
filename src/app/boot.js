@@ -7,7 +7,7 @@ import './dev-globals.js';
 import {setHooks} from '../core/hooks.js';
 import {Alerts} from './alerts.js';
 import {initCapture,src} from './capture.js';
-import {detectRune,detectTemplate,loadTpl,readBuffMinutes,readBuffTimer,readTimer,tick} from './detect-run.js';
+import {detectRune,detectTemplate,grabIcon,loadTpl,readBuffMinutes,readBuffTimer,readTimer,tick} from './detect-run.js';
 import {manualInit,manualTick} from './manual.js';
 import {audioInit} from './audio.js';
 import {pipInit} from './pip.js';
@@ -29,7 +29,7 @@ let booted=false;
 export function boot(){
   if(booted) return; booted=true;
   // 순수 계산 쪽(core)이 부르는 화면·캡처 기능
-  setHooks({setNote,onTargetChanged,detectTemplate,detectRune,startExtraRegister,readTimer,readBuffTimer,readBuffMinutes,loadTpl,hasSource:()=>!!src});
+  setHooks({setNote,onTargetChanged,detectTemplate,detectRune,startExtraRegister,readTimer,readBuffTimer,readBuffMinutes,loadTpl,grabIcon,hasSource:()=>!!src});
   initTargets(); initCapture(); initRegister(); initSounds();
   manualInit(); audioInit(); pipInit(); initVoice(); initVersion();
   renderWatch();
