@@ -9,7 +9,9 @@ import {
   runAction, setAddMenu, setEnabled, showAddName, toggleOpen,
 } from '../app/cards.js';
 import { testAlert } from '../app/detect-run.js';
-import { startRegister } from '../app/register.js';
+import { clearFav, startFavRegister, startRegister } from '../app/register.js';
+import { frame } from '../app/capture.js';
+import { favStale } from '../core/fav.js';
 import { store } from '../app/store.js';
 import { KINDS } from '../core/kinds.js';
 import { BUILTIN, FULL_MSG, addBuff, addBuiltin, addKindTarget, missingBuiltins } from '../core/targets.js';
@@ -148,6 +150,14 @@ export function TargetsPanel() {
           {' '}
           <span id="addNote" className="sub" role="status">{full ? FULL_MSG : ''}</span>
           <AddMenu />
+          <div id="favBar" className="sub">
+            <button id="btnFav" type="button" onClick={startFavRegister}>{store.fav ? '버프 즐겨찾기 창 다시 지정' : '버프 즐겨찾기 창 지정'}</button>
+            {store.fav && <>{' '}<button id="btnFavClear" type="button" onClick={clearFav}>지정 풀기</button></>}
+            {' '}
+            <span id="favNote">{!store.fav ? '게임에서 버프 즐겨찾기를 쓰면 그 창을 지정하세요. 버프를 그 안에서 먼저 찾아요'
+              : favStale(store.fav, frame) ? `지정할 때 화면(${store.fav.frameW}×${store.fav.frameH})과 지금 화면 크기가 달라요. 다시 지정해 주세요`
+                : '버프 대상은 즐겨찾기 창 안을 먼저 찾아요 · 창을 옮기면 다시 지정하세요'}</span>
+          </div>
         </div>
         <div id="cardList">
           {store.targets.map((t, i) => KINDS[t.kind]

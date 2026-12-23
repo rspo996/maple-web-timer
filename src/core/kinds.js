@@ -3,6 +3,9 @@
 import {HOLD_GRACE_MS,UNREAD_MS,stepCountdown,stepDetector} from './detect-core.js';
 import {hooks} from './hooks.js';
 import {checkDurLead,clampInt,fmt} from './util.js';
+import {favStale,normalizeFav} from './fav.js';
+// 룬 쉬는 버프 아이콘(직접 드래그해 등록). 잘못됐으면 null
+export function normalizeRest(r){ return r&&typeof r.url==='string'&&r.w>=16&&r.h>=16&&r.frameW>0&&r.frameH>0?{url:r.url,w:r.w,h:r.h,frameW:r.frameW,frameH:r.frameH}:null; }
 export const KINDS={};
 export const isPresetMode=t=>!t.tpl&&!!t.preset;                    // 직접 등록한 아이콘이 없고 내장 아이콘을 쓰는 중
 export const sayName=t=>t.sayName||t.name;                           // 부를 이름: 음성과 알림 문구(토스트·탭 제목·브라우저 알림)에 쓴다. 카드·작은 창·소리 설정에는 name을 그대로 보인다
@@ -65,11 +68,18 @@ export const leadField={key:'leadSec',label:'미리 알림',type:'number',min:1,
   get:t=>t.p.leadSec,
   set:(t,raw)=>{ const v=clampInt(raw,1,120,10); const m=checkDurLead(t.p.durationSec,v,'lead'); if(m) return {revert:true,msg:m}; t.p.leadSec=v; return {}; }};
 
+// 직접 등록한 버프의 색·자리별 점수 기준값(고른 근거: match.js BUFF_PARTS)
+export const BUFF_TPL_THRESHOLD=0.7;
 registerKind('buff',{
-  label:'버프', trackSeen:true,
+  label:'버프', trackSeen:true, usesFav:true,   // usesFav: 버프 즐겨찾기 창을 지정했으면 그 안을 먼저 찾는다(core/fav.js)
   // 메이플은 남은 시간이 짧아진 버프 아이콘을 어둡게 덮고 가운데에 노란 숫자(예: 2:54, 23)를 찍는다. 숫자가 매초 바뀌므로 그 띠를 빼고 비교한다.
   // 실제 화면(2026-11-10 스크린샷)에서 숫자는 아이콘(가장자리 2px 뺀 28px) 높이의 약 0.29~0.75. 위아래로 조금 여유를 둔다
   timerBand:[0.27,0.78],
+  // 직접 등록한 버프(솔 야누스 말고 다른 설치기 등)는 원본 크기 회색으로 후보를 고르고 색·띠별 점수로 확정한다(match.js findStrips). 2026-12-23 실제 버프창 조각으로 확인:
+  // 14px로 줄여 1등만 보던 예전 방식은 꼭 맞게 드래그해도 놓쳤고, 회색 점수는 다른 아이콘에서도 0.9까지 나왔다(tests/buff-manual.test.js)
+  tplVariants:tpl=>[{...tpl,fullRes:true,strips:true}],
+  register:{save(t,rects,snap){ templateRegisterSave(t,rects,snap); t.threshold=BUFF_TPL_THRESHOLD; }},
+  fixTarget(o){ if(o.tpl) o.threshold=BUFF_TPL_THRESHOLD; else if(o.threshold===BUFF_TPL_THRESHOLD) o.threshold=0.75; },   // 예전에 등록한 아이콘도 새 점수의 기준값으로
   // 지속시간 칸·자동 학습·"방금 켰어요"를 없앴다(2026-11-11 사용자 결정: 지속시간은 사람마다 다르고, 학습 중 맵 이동 등으로 짧게 배우면 계속 일찍 울렸다).
   // 대신 아이콘에 찍힌 남은 시간 숫자를 읽어 부스터와 같은 방식(stepCountdown)으로 센다. 예전 설정의 지속시간은 불러올 때 버린다
   defaults:()=>({leadSec:10}),
@@ -154,8 +164,17 @@ registerKind('countdown',{
 registerKind('rune',{
   label:'룬',
   defaults:()=>({repeatSec:60}),
-  normalizeP:p=>({...p,repeatSec:clampInt(p.repeatSec,0,600,60)}),
+  // map: 사용자가 드래그로 지정한 미니맵 자리(내장 아이콘을 그 안에서만 찾는다). rest: 룬을 쓴 뒤 버프목록에 생기는 버프 아이콘(켜져 있는 동안 룬을 찾지 않는다). 2026-12-23 사용자 요청
+  normalizeP:p=>{ const o={...p,repeatSec:clampInt(p.repeatSec,0,600,60)}, m=normalizeFav(p.map), r=normalizeRest(p.rest);
+    if(m) o.map=m; else delete o.map; if(r) o.rest=r; else delete o.rest; return o; },   // 지정하지 않았으면 칸 자체를 두지 않는다
   labels:()=>({area:'미니맵 영역',icon:'룬 아이콘'}),
+  detect:(t,source)=>hooks.detectRune(t,source),
+  actions:[
+    {key:'map',label:'미니맵 자리 지정',run:t=>hooks.startExtraRegister(t,'map')},
+    {key:'mapClear',label:'미니맵 지정 풀기',visible:t=>!!t.p.map,run(t){ delete t.p.map; hooks.onTargetChanged(t,'map'); hooks.setNote(`${t.name} 미니맵 지정을 풀었어요`,'info'); }},
+    {key:'rest',label:'룬 쉬는 버프 등록',run:t=>hooks.startExtraRegister(t,'rest')},
+    {key:'restClear',label:'쉬는 버프 지우기',visible:t=>!!t.p.rest,run(t,st){ delete t.p.rest; st.restOn=false; hooks.onTargetChanged(t,'rest'); hooks.setNote(`${t.name} 쉬는 버프를 지웠어요`,'info'); }},
+  ],
   events:[
     {key:'appear',label:'나왔을 때',beep:'rune',group:null,msg:()=>'룬이 나왔어요'},
     {key:'remind',label:'아직 있을 때',beep:'rune',group:null,msg:()=>'룬 아직 있어요'},
@@ -163,7 +182,10 @@ registerKind('rune',{
   step(t,st,det,source,now){ const evs=stepDetector(st,cfgView(t),det.score>=t.threshold,now); if(st.present) st.seen=true; return evs.map(e=>e==='appear-unknown'?'appear':e); },
   status(t,st,now,ctx){
     const c=commonStatus(KINDS.rune,t,ctx); if(c) return c;
-    return {text:st.present?'룬 있음!':'룬 없음',cls:st.present?'alert':'off',sub:''};
+    if(st.restOn) return {text:'룬 쉬는 중',cls:'off',sub:'룬 버프가 켜져 있어 찾지 않아요 · 버프가 꺼지면 다시 찾아요'};
+    const stale=(o,what)=>favStale(o,ctx.frame)?`${what} 지정 때와 화면 크기가 달라요 · 다시 지정해 주세요`:'';
+    const sub=stale(t.p.map,'미니맵')||stale(t.p.rest,'쉬는 버프')||(t.p.map&&isPresetMode(t)?'지정한 미니맵 안에서만 찾아요':'');
+    return {text:st.present?'룬 있음!':'룬 없음',cls:st.present?'alert':'off',sub};
   },
   cardFields:()=>[{key:'repeatSec',label:'반복 알림',type:'number',min:0,max:600,suffix:'초마다',hint:'(0=끔)',
     get:t=>t.p.repeatSec, set:(t,raw)=>{ t.p.repeatSec=clampInt(raw,0,600,0); return {}; }}],

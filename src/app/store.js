@@ -2,7 +2,7 @@
 import {importing} from './prefs.js';
 import {setNote} from './watch.js';
 import {defaultGroup,loadStore,saveStore} from '../core/targets.js';
-export let store={ver:2,seq:0,targets:[],group:defaultGroup()}, storeStatus='fresh';   // initTargets()가 채운다(모든 종류가 KINDS에 등록된 뒤 main.js가 부른다)
+export let store={ver:2,seq:0,targets:[],group:defaultGroup(),fav:null}, storeStatus='fresh';   // initTargets()가 채운다(모든 종류가 KINDS에 등록된 뒤 main.js가 부른다)
 export const targetById=id=>store.targets.find(t=>t.id===id);
 export let saveWarned=false;
 export function saveTargets(){

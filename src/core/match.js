@@ -100,3 +100,51 @@ export function matchTemplateTop(img, W, H, tpl, n, ok=null, okOnly=false){
   out.sort((a,b)=>b.score-a.score);
   return out.length?out:[{score:0,x:0,y:0}];
 }
+/* 색·띠별 비교(직접 등록한 버프). 메이플은 남은 시간이 줄수록 버프 아이콘을 아래쪽부터 어둡게 덮어서, 회색으로 위·아래 띠를 한꺼번에 비교하면
+   "위가 밝고 아래가 어둡다"만 맞아도 다른 아이콘이 0.9까지 나왔다. 띠마다, 색 채널마다 평균을 따로 빼고 비교한다(2026-12-23, 실제 버프창 두 장의 같은 버프 13개로 확인) */
+// 비교하는 자리: 위 띠, 숫자 양옆, 오른쪽 아래(왼쪽 아래는 중첩·분 숫자가 바뀐다). 덮개가 아래부터 차서 위쪽에 무게를 둔다.
+// 2026-12-23 실제 사냥 영상(6분, 1080p로 키움)의 늘 떠 있는 버프 14개로 고름: 기준값 0.70에서 있을 때 놓침 3.5%, 없을 때 오검출 1.3%(위·아래 반반은 0.65에서 1~7%, 5~10%).
+// 숫자 양옆은 "3:05"처럼 넓은 숫자가 덮으므로 비중을 작게 둔다(2026-11-15 버프창)
+export const BUFF_PARTS=[
+  {weight:0.75,rects:[[0,0,1,0.27]]},
+  {weight:0.05,rects:[[0,0.27,0.17,0.6],[0.83,0.27,1,0.6]]},
+  {weight:0.2,rects:[[0.5,0.78,1,1]]},
+];
+// rgba(w×h)에서 parts의 비교할 픽셀(가장자리 edge 비율은 뺌)과 값을 미리 뽑는다. rects는 아이콘 크기 비율 [x0,y0,x1,y1]
+export function prepStrips(rgba, w, h, parts=BUFF_PARTS, edge=0.1){
+  const strips=[];
+  for(const {weight,rects} of parts){ const xy=[];
+    for(let y=0;y<h;y++){ const fy=(y+0.5)/h; if(fy<edge||fy>1-edge) continue;
+      for(let x=0;x<w;x++){ const fx=(x+0.5)/w; if(fx>=edge&&fx<=1-edge&&rects.some(([x0,y0,x1,y1])=>fx>=x0&&fx<x1&&fy>=y0&&fy<y1)) xy.push(x,y); } }
+    const n=xy.length/2; if(!n) continue;
+    const t=new Float32Array(n*3); let ss=0;
+    for(let c=0;c<3;c++){ let m=0; for(let i=0;i<n;i++) m+=rgba[(xy[2*i+1]*w+xy[2*i])*4+c]; m/=n;
+      for(let i=0;i<n;i++){ const v=rgba[(xy[2*i+1]*w+xy[2*i])*4+c]-m; t[i*3+c]=v; ss+=v*v; } }
+    strips.push({xy:Int32Array.from(xy),n,t,ss,weight}); }
+  return {w,h,strips};
+}
+// 위 띠의 무늬 세기(채널마다 평균과의 차이의 표준편차). 빈 칸이나 막 쿨타임이 시작돼 거의 다 덮인 아이콘은 작다
+export function stripContrast(sp){ const s=sp.strips[0]; return s?Math.sqrt(s.ss/s.n/3):0; }
+// 화면 rgba(너비 W)의 (x,y)에 놓고 잰 자리별 상관을 weight로 더한 값(-1~1)
+export function stripScore(rgba, W, sp, x, y){
+  let out=0;
+  for(const {xy,n,t,ss,weight} of sp.strips){ let cr=0, vb=0;
+    for(let c=0;c<3;c++){ let s=0, q=0;
+      for(let i=0;i<n;i++){ const v=rgba[((y+xy[2*i+1])*W+x+xy[2*i])*4+c]; s+=v; q+=v*v; cr+=t[i*3+c]*v; }   // t의 채널 평균은 0이라 v의 평균은 안 빼도 된다
+      vb+=q-s*s/n; }
+    out+=ss>1e-3&&vb>1e-3?weight*cr/Math.sqrt(ss*vb):0; }
+  return out;
+}
+// 원본 크기 화면에서 회색 점수(tp) 상위 12자리를 고르고, 그 둘레 1px까지 색·띠별 점수(sp)로 다시 재서 가장 높은 자리
+export function findStrips(rgba, gray, W, H, tp, sp){ return bestStrip(rgba,W,H,sp,matchTemplateTop(gray,W,H,tp,12),1); }
+// 넓은 영역용: k배로 줄인 회색 화면(w×h)에서 후보 30자리를 고르고, 원본 rgba(W×H)에서 줄여서 생긴 오차만큼 둘레를 다시 잰다
+export function findStripsSmall(rgba, W, H, small, w, h, k, tp, sp){
+  return bestStrip(rgba,W,H,sp,matchTemplateTop(small,w,h,tp,30).map(m=>({x:Math.round(m.x/k),y:Math.round(m.y/k)})),Math.ceil(1/k)); }
+// 후보 자리들([{x,y}]) 둘레 ±R에서 가장 높은 자리
+export function bestStrip(rgba, W, H, sp, cands, R){
+  let best={score:0,x:0,y:0}; const seen=new Set();
+  for(const c of cands) for(let y=Math.max(0,c.y-R);y<=Math.min(H-sp.h,c.y+R);y++) for(let x=Math.max(0,c.x-R);x<=Math.min(W-sp.w,c.x+R);x++){
+    const k=y*W+x; if(seen.has(k)) continue; seen.add(k);
+    const s=stripScore(rgba,W,sp,x,y); if(s>best.score) best={score:s,x,y}; }
+  return best;
+}

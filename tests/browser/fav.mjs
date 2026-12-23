@@ -1,0 +1,28 @@
+// 버프 즐겨찾기 창: 버프목록 밖(화면 아래쪽)에 있는 아이콘은 못 찾다가, 그 둘레를 즐겨찾기 창으로 지정하면 찾아서 남은 시간을 읽는다. 지정을 풀 수 있고 새로고침해도 남는다
+const ROOT = "file://__ROOT__/tests/browser/";
+const { open, check, done, drag } = await import(ROOT + "prelude.mjs");
+const { page, ev, wait } = await open(taskSpace, { connect: true });
+await ev(() => { __fake.pattern("buff", 600, 560, 21, 32); __fake.pattern("other", 640, 560, 77, 32); });
+const st = () => ev(() => { const t = store.targets.find(x => x.kind === "install"), c = document.querySelector(`#card-${t.id}`), s = states[t.id];
+  return { status: c.querySelector("[data-s=status]").textContent, pos: s.pos, fav: store.fav, note: document.querySelector("#favNote").textContent, btn: document.querySelector("#btnFav").textContent }; });
+await page.click("#btnAdd");
+await ev(() => [...document.querySelectorAll("#addMenu button")].find(b => b.textContent === "설치기 (버프목록)").click()); await wait(800);
+await drag(page, 600, 560, 632, 592); await wait(2500);
+const a = await st();
+check("지정 전: 즐겨찾기 창 자리의 아이콘은 못 찾음", a.status === "아직 못 찾음" && a.fav === null && a.btn === "버프 즐겨찾기 창 지정", a);
+await page.click("#btnFav"); await wait(600);
+check("지정: 배너", (await ev(() => document.querySelector("#bannerText").textContent)) === "버프 즐겨찾기 창 ① 게임의 버프 즐겨찾기 창 전체를 조금 넉넉하게 드래그하세요");
+await drag(page, 600, 560, 620, 580); await wait(400);
+check("너무 작으면 거절", (await ev(() => document.querySelector("#bannerText").textContent)).startsWith("⚠ 너무 작아요"));
+await drag(page, 580, 540, 760, 610); await wait(400);
+await ev(() => __fake.timer("buff", 40)); await wait(3000);
+const b = await st();
+check("지정 뒤: 창 안에서 찾아 남은 시간을 읽음", JSON.stringify(b.fav) === JSON.stringify({ area: { x: 580, y: 540, w: 180, h: 70 }, frameW: 1280, frameH: 720 }) && /^남은 시간 00:3\d$/.test(b.status) && Math.abs(b.pos.x - 600) <= 1 && b.btn === "버프 즐겨찾기 창 다시 지정", b);
+await ev(() => { __fake.pattern("buff", 680, 560, 21, 32); __fake.timer("buff", 30); __fake.pattern("other", 600, 560, 77, 32); }); await wait(2500);
+const c = await st();
+check("창 안에서 칸이 바뀌어도 따라감", c.status.startsWith("남은 시간") && Math.abs(c.pos.x - 680) <= 1, c);
+await ev(() => location.reload()); await wait(2000);
+check("새로고침 뒤에도 지정이 남음", (await ev(() => store.fav && store.fav.area.x)) === 580);
+await page.click("#btnFavClear"); await wait(300);
+check("지정 풀기", (await ev(() => store.fav === null && JSON.parse(localStorage.getItem("maple-web-timer-v2")).fav === null && document.querySelector("#btnFav").textContent)) === "버프 즐겨찾기 창 지정");
+done();

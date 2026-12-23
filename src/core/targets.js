@@ -1,4 +1,5 @@
 /* ===== 감지 대상 모델 (묶음 1 스펙 3절) + 실행 중 저장소 ===== */
+import {normalizeFav} from './fav.js';
 import {newState} from './detect-core.js';
 import {KINDS,cardStatus} from './kinds.js';
 import {PRESET_ICONS} from './preset-data.js';
@@ -66,7 +67,7 @@ export function newTarget(id,kind,name,extra){
   return Object.assign({id,kind,name,preset:null,sayName:null,enabled:true,threshold:0.75,area:null,tpl:null,frameW:0,frameH:0,p:KINDS[kind].defaults()},extra||{});
 }
 export function builtinTarget(id){ const b=BUILTIN[id]; return newTarget(id,b.kind,b.name,{preset:b.preset,threshold:b.threshold,sayName:b.sayName||null}); }
-export function defaultStore(){ return {ver:2,seq:0,targets:['sol','booster','rune'].map(builtinTarget),group:defaultGroup()}; }
+export function defaultStore(){ return {ver:2,seq:0,targets:['sol','booster','rune'].map(builtinTarget),group:defaultGroup(),fav:null}; }
 export const validRect=r=>!!r&&['x','y','w','h'].every(k=>Number.isFinite(+r[k]))&&r.w>0&&r.h>0;
 // v2를 불러올 때마다 각 대상에 적용: 범위 밖 값은 자르고, 모르는 필드는 보존, 모르는 kind는 지우지 않고 끈다
 export function normalizeTarget(t){
@@ -97,7 +98,7 @@ export function normalizeStore(raw){
     seen.add(String(t.id)); targets.push(normalizeTarget(t));
   }
   const g=raw.group||{}, seq=Number.isFinite(+raw.seq)?Math.floor(+raw.seq):0;
-  return {ver:2,seq:Math.max(seq,maxU),targets,group:{on:g.on===true,windowSec:GROUP_WINDOWS.includes(g.windowSec)?g.windowSec:10}};
+  return {ver:2,seq:Math.max(seq,maxU),targets,group:{on:g.on===true,windowSec:GROUP_WINDOWS.includes(g.windowSec)?g.windowSec:10},fav:normalizeFav(raw.fav)};
 }
 // 새 대상 id: u + 단조 증가 숫자. 삭제한 id는 다시 쓰지 않으므로 지워진 대상의 내 소리가 새 대상에 붙지 않는다
 export function makeId(store){ store.seq=(store.seq||0)+1; return 'u'+store.seq; }

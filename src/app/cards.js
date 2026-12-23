@@ -41,7 +41,7 @@ export function commitField(t,f,raw){
   bump(); return String(f.get(t));
 }
 export function runAction(t,a){ a.run(t,stateOf(t.id),Date.now()); renderWatch(); }
-export function resetToPreset(t){ t.tpl=null; t.area=null; t.frameW=t.frameH=0; saveTargets(); states[t.id]=newState(); setNote(`${t.name} 기본 아이콘으로 되돌렸어요`,'info'); }
+export function resetToPreset(t){ t.tpl=null; t.area=null; t.frameW=t.frameH=0; const k=KINDS[t.kind]; if(k.fixTarget) k.fixTarget(t); saveTargets(); states[t.id]=newState(); setNote(`${t.name} 기본 아이콘으로 되돌렸어요`,'info'); }
 // 이름 바꾸기. 거절이면 이유 문구, 바꿨으면 null
 export function renameCard(t,raw){ const r=renameTarget(store,t.id,raw); if(!r.ok) return r.msg; saveTargets(); onTargetsChanged(); return null; }
 export function moveCard(t,delta){ if(moveTarget(store,t.id,delta)>=0){ saveTargets(); onTargetsChanged(); } }

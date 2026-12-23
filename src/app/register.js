@@ -6,8 +6,34 @@ import {saveTargets,store,targetById} from './store.js';
 import {isOpen,removeTargetNow} from './cards.js';
 import {renderWatch,setNote} from './watch.js';
 import {newState} from '../core/detect-core.js';
-import {KINDS,labelsOf} from '../core/kinds.js';
+import {KINDS} from '../core/kinds.js';
 import {eulReul} from '../core/util.js';
+import {FAV_NAME,checkFavRect,favAreaFor} from '../core/fav.js';
+import {INSTALL_MIN_CONTRAST} from '../core/install.js';
+import {prepStrips,stripContrast} from '../core/match.js';
+// 등록 절차의 정의: 보통은 대상의 종류. 대상이 아닌 것(버프 즐겨찾기 창)은 def를 직접 들고 온다
+const defOf=t=>t.def||KINDS[t.kind];
+const FAV_DEF={labels:()=>({area:FAV_NAME,icon:''}),register:{
+  steps:['area'], stepText:{area:()=>'게임의 버프 즐겨찾기 창 전체를 조금 넉넉하게 드래그하세요'},
+  validate:(t,rects,snap)=>checkFavRect(rects.area,snap.width,snap.height),
+  save(t,rects,snap){ store.fav={area:rects.area,frameW:snap.width,frameH:snap.height}; },
+  doneNote:()=>`${FAV_NAME}을 지정했어요 · 버프 대상은 이 창 안을 먼저 찾아요`}};
+// 룬 카드의 추가 등록: 미니맵 자리(map) · 룬 쉬는 버프 아이콘(rest). 대상의 p에 저장한다
+const EXTRA_DEFS={
+  map:{labels:()=>({area:'미니맵',icon:''}),register:{steps:['area'],stepText:{area:()=>'게임의 미니맵 창 전체를 드래그하세요(룬은 이 안에서만 찾아요)'},
+    validate:(t,rects,snap)=>{ const r=rects.area; return r.x<0||r.y<0||r.x+r.w>snap.width||r.y+r.h>snap.height?'화면 안에서 드래그해 주세요':r.w<30||r.h<30?'너무 작아요. 미니맵 창 전체를 드래그해 주세요':null; },
+    save(t,rects,snap){ t.target.p.map={area:rects.area,frameW:snap.width,frameH:snap.height}; },
+    doneNote:t=>`${t.target.name} 미니맵 자리를 지정했어요 · 이 안에서만 찾아요`}},
+  rest:{labels:()=>({area:'',icon:'룬 버프 아이콘'}),register:{steps:['icon'],stepText:{icon:()=>'룬을 쓴 뒤 버프목록(또는 즐겨찾기 창)에 생긴 버프 아이콘 하나만 꼭 맞게 드래그하세요'},
+    validate:(t,rects,snap)=>{ const r=rects.icon; if(r.x<0||r.y<0||r.x+r.w>snap.width||r.y+r.h>snap.height) return '화면 안에서 드래그해 주세요'; if(r.w<16||r.h<16) return '아이콘이 너무 작아요';
+      return stripContrast(prepStrips(snap.getContext('2d').getImageData(r.x,r.y,r.w,r.h).data,r.w,r.h))<INSTALL_MIN_CONTRAST?'아이콘 그림이 거의 안 보여요. 버프 아이콘을 다시 드래그해 주세요':null; },
+    save(t,rects,snap){ const r=rects.icon, cv=document.createElement('canvas'); cv.width=r.w; cv.height=r.h; cv.getContext('2d').drawImage(snap,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+      t.target.p.rest={url:cv.toDataURL('image/png'),w:r.w,h:r.h,frameW:snap.width,frameH:snap.height}; },
+    doneNote:t=>`${t.target.name} 쉬는 버프를 등록했어요 · 이 버프가 켜져 있는 동안은 룬을 찾지 않아요`}},
+};
+export function startExtraRegister(t,what){ return startRegister({id:t.id,name:`${t.name} ${what==='map'?'미니맵':'쉬는 버프'}`,def:EXTRA_DEFS[what],target:t}); }
+export function startFavRegister(){ return startRegister({id:'fav',name:FAV_NAME,def:FAV_DEF}); }
+export function clearFav(){ store.fav=null; saveTargets(); setNote(`${FAV_NAME} 지정을 풀었어요`,'info'); bump(); }
 export let pv=null, pctx=null;   // 미리보기 캔버스. StagePanel이 만들어지면 setPreviewCanvas로 채운다
 export function setPreviewCanvas(el){ pv=el; pctx=el?el.getContext('2d'):null; }
 export let reg=null; // {t, steps, i, snap, rects:{area?,icon?}, drag, msg, fresh, queue}  fresh: 방금 만든 대상의 첫 등록(취소하면 대상도 지운다), queue: 이어서 다시 등록할 대상 id
@@ -40,6 +66,8 @@ export function drawPreview(source){
       pctx.fillStyle=hit?'#3ccf7d':'#ff8a8a'; pctx.fillText(label,lx+tu*2,ly+fs+tu/2);
       pctx.restore(); }
     if(st.ocrRect&&src){ pctx.strokeStyle='#f0c040'; pctx.strokeRect(st.ocrRect.x,st.ocrRect.y,st.ocrRect.w,st.ocrRect.h); } }
+  const fa=!reg&&src?favAreaFor(store.fav,{w,h}):null;   // 지정한 버프 즐겨찾기 창
+  if(fa){ pctx.setLineDash([lw*3,lw*2]); pctx.strokeStyle='rgba(240,192,64,.8)'; pctx.strokeRect(fa.x,fa.y,fa.w,fa.h); pctx.setLineDash([]); pctx.fillStyle='rgba(240,192,64,.9)'; pctx.fillText('즐겨찾기',fa.x+2,fa.y-tu*2); }
   if(reg){
     pctx.setLineDash([]);
     if(reg.rects.area){ pctx.strokeStyle='#6aa1ff'; pctx.strokeRect(reg.rects.area.x,reg.rects.area.y,reg.rects.area.w,reg.rects.area.h); }
@@ -56,11 +84,11 @@ export async function startRegister(t,opts={}){
   setNote('');
   const snap=opts.snap||await snapshot(); if(!snap) return;   // 차례로 등록할 때는 앞 단계에서 찍은 화면을 재사용
   if(reg) cancelRegister();   // 다른 대상을 등록 중이었으면 그만둔다(첫 등록이었으면 그 대상은 지워진다)
-  reg={t,steps:KINDS[t.kind].register.steps,i:0,snap,rects:{},drag:null,msg:'',fresh:!!opts.fresh,queue:opts.queue||[]}; updateBanner(); drawPreview(null);
+  reg={t,steps:defOf(t).register.steps,i:0,snap,rects:{},drag:null,msg:'',fresh:!!opts.fresh,queue:opts.queue||[]}; updateBanner(); drawPreview(null);
   document.getElementById('stage').scrollIntoView({behavior:'smooth',block:'center'});
 }
 export const STEP_TEXT={ area:l=>`${eulReul(l.area)} 넉넉하게 드래그하세요`, icon:l=>`${l.icon} 하나만 꼭 맞게 드래그하세요` };
-export const stepTextOf=(t,step)=>{ const o=KINDS[t.kind].register.stepText; return (o&&o[step]?o[step]:STEP_TEXT[step])(labelsOf(t)); };   // 종류가 문구를 덮어쓸 수 있다
+export const stepTextOf=(t,step)=>{ const o=defOf(t).register.stepText; return (o&&o[step]?o[step]:STEP_TEXT[step])(defOf(t).labels(t)); };   // 종류가 문구를 덮어쓸 수 있다
 // 등록 안내줄 문구. 등록 중이 아니면 null
 export function bannerText(){
   if(!reg) return null;
@@ -75,7 +103,7 @@ export function cancelRegister(){
 }
 // 모든 단계를 마치면 종류의 검사(validate)를 거쳐 저장(save). 검사에 걸리면 이유를 배너에 보이고 처음 단계부터 다시 드래그
 export function finishRegister(){
-  const t=reg.t, k=KINDS[t.kind], why=k.register.validate(t,reg.rects,reg.snap);
+  const t=reg.t, k=defOf(t), why=k.register.validate(t,reg.rects,reg.snap);
   if(why){ reg.msg=why; reg.rects={}; reg.i=0; updateBanner(); drawPreview(null); return; }
   k.register.save(t,reg.rects,reg.snap); saveTargets();
   states[t.id]=newState(); states[t.id].armed=!!(src&&src.type==='image');

@@ -7,35 +7,40 @@ import {store,targetById} from './store.js';
 import {pulse,renderWatch,setNote} from './watch.js';
 import {planGroup} from '../core/alerts-core.js';
 import {newState,ocrBuffMinutes,ocrBuffTimer,ocrSevenSeg} from '../core/detect-core.js';
-import {KINDS,isPresetMode,sayName} from '../core/kinds.js';
-import {bandMask,diamondMask,matchTemplate,matchTemplateTop,prepTemplate,skipMask,toGray} from '../core/match.js';
+import {BUFF_TPL_THRESHOLD,KINDS,isPresetMode,sayName} from '../core/kinds.js';
+import {buffListArea} from '../core/install.js';
+import {bandMask,diamondMask,findStrips,findStripsSmall,matchTemplate,matchTemplateTop,prepStrips,prepTemplate,skipMask,toGray} from '../core/match.js';
 import {nearRect,pickScale,proposals,scanSlice,sweepScales} from '../core/scan.js';
 import {scratch} from '../core/scratch.js';
 import {createSlowWatch} from '../core/slow-watch.js';
 import {PRESETS,presetCands} from '../core/targets.js';
+import {favAreaFor} from '../core/fav.js';
 export const states={}; export const tplCache={};
 export const stateOf=id=>states[id]||(states[id]=newState());
 // 모든 대상의 감지 상태를 새로 시작. armed=true는 스크린샷 테스트(처음부터 켜짐 시각을 믿음)
 export function resetAllStates(armed){ for(const t of store.targets){ states[t.id]=newState(); if(armed) states[t.id].armed=true; } }
 
 /* ----- 감지 ----- */
-export function scaleFor(tw,th){ return Math.min(1,Math.max(0.25,14/Math.min(tw,th))); }
+// px: 줄인 뒤의 짧은 변. 아이콘이 정하지 않으면 14(설치기 (버프목록)는 24)
+export function scaleFor(tw,th,px=14){ return Math.min(1,Math.max(0.25,px/Math.min(tw,th))); }
 // band([lo,hi])를 주면 그 가운데 행 띠를 빼고 비교하는 템플릿을 만들고, 축소 검색 뒤 다시 잴 원본 크기 템플릿(full)도 같이 만든다.
 // 아이콘의 shape가 'diamond'(내장 룬)면 마름모 안쪽만 비교한다(모서리의 미니맵 배경은 맵마다 다름)
 export function loadTpl(t,band){
-  const sk=t.skip||null, s=t.s||1, key=t.url+"@"+s+(band?"#"+band.join(","):"")+(t.shape?"#"+t.shape:"")+(sk?"#"+JSON.stringify(sk):""); const ca=tplCache[key]; if(ca) return ca.ready?ca:null;
+  const sk=t.skip||null, s=t.s||1, key=t.url+"@"+s+(band?"#"+band.join(","):"")+(t.shape?"#"+t.shape:"")+(t.strips?"#strips"+(t.px||""):"")+(sk?"#"+JSON.stringify(sk):""); const ca=tplCache[key]; if(ca) return ca.ready?ca:null;
   const ent={ready:false}; tplCache[key]=ent;
   const img=new Image(); img.onload=()=>{
     const m=t.crop||0, iw=img.width-2*m, ih=img.height-2*m;
-    const draw=(w,h)=>{ const {work,wctx}=scratch(); work.width=w; work.height=h; wctx.fillStyle="#000"; wctx.fillRect(0,0,w,h); wctx.drawImage(img,m,m,iw,ih,0,0,w,h); return toGray(wctx.getImageData(0,0,w,h).data,w*h); };
+    const drawPx=(w,h)=>{ const {work,wctx}=scratch(); work.width=w; work.height=h; wctx.fillStyle="#000"; wctx.fillRect(0,0,w,h); wctx.drawImage(img,m,m,iw,ih,0,0,w,h); return wctx.getImageData(0,0,w,h).data; }, draw=(w,h)=>toGray(drawPx(w,h),w*h);
     // skip(재획 아이콘): 아이콘 크기 비율 사각형 [x0,y0,x1,y1]들을 빼고 비교한다. band가 있으면 그 띠도 함께 뺀다
     const maskOf=(w,h)=>t.shape==='diamond'?diamondMask(w,h):sk?skipMask(w,h,band?[[0,band[0],1,band[1]],...sk]:sk):band?bandMask(w,h,band[0],band[1]):undefined;
     // fullRes: 줄이지 않고 잰다(실제 배율로 자른 룬 16×16. 14px로 줄이면 같은 화면에서도 0.85로 떨어졌다, 2026-11-28. 룬은 색이 맞는 자리만 재서 가볍다)
-    const k=t.fullRes?1:scaleFor(iw*s,ih*s), w=Math.max(4,Math.round(iw*s*k)), h=Math.max(4,Math.round(ih*s*k));
+    const k=t.fullRes?1:scaleFor(iw*s,ih*s,t.px), w=Math.max(4,Math.round(iw*s*k)), h=Math.max(4,Math.round(ih*s*k));
     const gray=draw(w,h);   // 원본 회색값도 보관(설치기의 밝기 비, 묶음 4 스펙 15-1)
     let full=null;
     if((band||sk)&&k<1){ const fw=Math.max(4,Math.round(iw*s)), fh=Math.max(4,Math.round(ih*s)); full=prepTemplate(draw(fw,fh),fw,fh,maskOf(fw,fh)); }
-    Object.assign(ent,{k,m:m*s,ready:true,gray,full},prepTemplate(gray,w,h,maskOf(w,h)));
+    // strips(직접 등록한 버프): 숫자 띠 위·아래를 색 채널째로 따로 비교할 값. 드래그에 섞이는 테두리·옆 아이콘 때문에 가장자리 10%는 뺀다
+    const strips=t.strips&&band?prepStrips(drawPx(iw,ih),iw,ih):null;
+    Object.assign(ent,{k,m:m*s,ready:true,gray,full,strips},prepTemplate(gray,w,h,maskOf(w,h)));
   }; img.src=t.url; return null;
 }
 // 축소 검색으로 찾은 위치(x,y: 원본 화면 좌표) 주변 ±R px를 원본 해상도로 다시 잰다. 축소하면 숫자 띠를 뺀 템플릿이 작아져 다른 아이콘과 점수 차가 줄어들기 때문
@@ -57,7 +62,7 @@ export function fillAt(source,pos,fill,fx=0.5,fy=0.5){
 }
 export function areaOf(t){
   if(t.area&&(t.tpl||(KINDS[t.kind]&&KINDS[t.kind].needsTemplate===false))) return t.area;   // 사냥 멈춤처럼 템플릿 없이 영역만 쓰는 종류
-  if(isPresetMode(t)&&frame.w) return PRESETS[t.preset].area(frame);   // 내장 아이콘: 솔 야누스는 오른쪽 위, 부스터는 위쪽 가운데, 룬은 왼쪽 위(미니맵)
+  if(isPresetMode(t)&&frame.w) return (t.p&&favAreaFor(t.p.map,frame))||PRESETS[t.preset].area(frame);   // 룬은 지정한 미니맵 자리가 있으면 그 안만   // 내장 아이콘: 솔 야누스는 오른쪽 위, 부스터는 위쪽 가운데, 룬은 왼쪽 위(미니맵)
   return null;
 }
 // 후보 하나(c)를 화면의 사각형 r 안에서 잰다. {score, t, pos}. r이 템플릿보다 작으면 일치도 0(예전처럼 "없음"으로 센다)
@@ -66,6 +71,11 @@ function measureIn(source,c,tp,r,P,t){
   if(W<tp.w||H<tp.h) return {score:0,t:c,pos:{x:r.x,y:r.y,w:c.w*(c.s||1),h:c.h*(c.s||1)}};
   const {work,wctx}=scratch(); work.width=W; work.height=H; wctx.drawImage(source,r.x,r.y,r.w,r.h,0,0,W,H);
   const rgba=wctx.getImageData(0,0,W,H).data, gray=toGray(rgba,W*H);
+  if(tp.strips){ let b;
+    if(tp.k<1){ const rw=Math.round(r.w), rh=Math.round(r.h); work.width=rw; work.height=rh; wctx.drawImage(source,r.x,r.y,rw,rh,0,0,rw,rh);
+      b=findStripsSmall(wctx.getImageData(0,0,rw,rh).data,rw,rh,gray,W,H,tp.k,tp,tp.strips); }
+    else b=findStrips(rgba,gray,W,H,tp,tp.strips);
+    return {score:b.score,t:c,pos:{x:r.x+b.x,y:r.y+b.y,w:c.w,h:c.h}}; }
   // 한 자리를 원본 크기로 다시 재고(refineAt) 상자로
   const at=m=>{ let score=m.score, x=r.x+m.x/tp.k, y=r.y+m.y/tp.k;
     if(tp.full){ const f=refineAt(source,tp.full,x,y,Math.ceil(1/tp.k)+1); if(f){ score=f.score; x=f.x; y=f.y; } }
@@ -87,9 +97,7 @@ function measureIn(source,c,tp,r,P,t){
 }
 export const FILL_TOP=12;
 // 템플릿 매칭으로 대상을 찾는다. buff·countdown·rune이 공용(KINDS.detect의 기본값). 돌려주는 값은 {score, pos} 또는 null
-export function detectTemplate(t, source){
-  const a=areaOf(t); if(!a) return null;
-  if(t.tpl && t.frameW && (t.frameW!==frame.w||t.frameH!==frame.h)) return null;
+function detectIn(t, source, a, ai){
   // 기본 아이콘은 UI 배율이 달라도 찾도록 여러 크기로 검색. 한 번 찾으면 그 크기부터 먼저 확인
   const P=t.preset&&PRESETS[t.preset];
   // 직접 등록한 아이콘도 종류가 비교에서 뺄 자리를 붙인 후보로 바꿀 수 있다(재획: 숫자·배수·모서리를 뺀 마스크, KINDS.hunt.tplVariants)
@@ -106,6 +114,8 @@ export function detectTemplate(t, source){
     const tp=loadTpl(hit,band), r=tp&&nearRect(st.hitPos,a), m=r&&measureIn(source,hit,tp,r,P,t);
     if(m&&m.score>=t.threshold){ st.hitPos=m.pos; return m; }
   }
+  // 직접 등록한 버프의 넓게 찾기는 원본 크기라 영역이 크면 무겁다. 걸린 시간의 WIDE_REST배만큼 쉬었다 다시 찾는다(38ms면 매 틱, 150ms면 1.5초마다)
+  const wide=!!cands[0].strips, w0=performance.now(); const wk='wideAt'+ai; if(wide&&w0<(st[wk]||0)) return null;
   // 2) 넓게 찾기. 내장 아이콘에 scanStep이 있으면 후보를 틱마다 그 개수씩 돌아가며 본다(부스터)
   const order=hit?[hit,...cands.filter(x=>!(ck(x)===ck(hit)&&x.s===hit.s))]:cands;
   const step=!t.tpl&&P&&P.scanStep, sl=scanSlice(cands.length,st.scanAt||0,step); st.scanAt=sl.next;
@@ -117,6 +127,7 @@ export function detectTemplate(t, source){
     const m=measureIn(source,c,tp,a,P,t); seen.push(m);
     if(!best||m.score>best.score) best=m;
   }
+  if(wide){ const w1=performance.now(); st[wk]=w1+(w1-w0)*WIDE_REST; }
   // 3) 크기 맞추기: 대략 찾은 자리 몇 곳에서 크기를 2%씩 바꿔 다시 잰다. 이미 맞춘 크기로 찾았으면 건너뛴다.
   //    기준값에 못 미친 후보(야누스가 없을 때 비슷한 다른 아이콘 등)는 SWEEP_GAP_MS에 한 번만 다시 해 본다
   let tuned=!!(best&&st.hit&&st.hit.tuned&&ck(best.t)===st.hit.key&&best.t.s===st.hit.s);
@@ -136,7 +147,36 @@ export function detectTemplate(t, source){
   if(best&&best.score>=t.threshold){ st.hit={key:ck(best.t),s:best.t.s,tuned}; st.hitPos=best.pos; }
   return best;
 }
-export const SWEEP_GAP_MS=2000;
+export const SWEEP_GAP_MS=2000, WIDE_REST=10;
+/* 룬: 룬을 쓰면 버프목록에 생기는 버프(사용자가 등록, t.p.rest)가 켜져 있는 동안은 룬이 뜨지 않으므로 미니맵을 찾지 않는다(2026-12-23 사용자 요청).
+   그 버프는 REST_CHECK_MS마다 한 번만 본다: 지난번 자리 둘레 → 즐겨찾기 창 → 버프목록. 한 번 놓쳐도 그 사이 룬을 다시 찾을 뿐이다 */
+export const REST_CHECK_MS=5000;
+export function detectRune(t,source){
+  const st=stateOf(t.id), r=t.p.rest, now=Date.now();
+  if(!r||r.frameW!==frame.w||r.frameH!==frame.h){ st.restOn=false; return detectTemplate(t,source); }
+  if(now-(st.restAt||0)>=REST_CHECK_MS){
+    const c={url:r.url,w:r.w,h:r.h,px:24,strips:true}, tp=loadTpl(c,KINDS.buff.timerBand);
+    if(tp){ st.restAt=now; let hit=null;
+      for(const a of [favArea(),buffListArea(frame.w,frame.h)].filter(Boolean)){
+        for(const rc of [st.restPos&&nearRect(st.restPos,a),a].filter(Boolean)){ const m=measureIn(source,c,tp,rc,null,{tpl:true}); if(m.score>=BUFF_TPL_THRESHOLD){ hit=m; break; } }
+        if(hit) break; }
+      st.restOn=!!hit; st.restPos=hit?hit.pos:null; }
+  }
+  return st.restOn?{score:0,pos:null}:detectTemplate(t,source);
+}
+// 찾을 영역들: 버프 종류는 지정한 즐겨찾기 창(작아서 가볍다)을 먼저, 그다음 원래 영역
+export const favArea=()=>favAreaFor(store.fav,frame);
+export function searchAreas(t){ const a=areaOf(t), k=KINDS[t.kind], f=a&&k&&k.usesFav?favArea():null; return [f,a].filter(Boolean); }
+export function detectTemplate(t, source){
+  const areas=searchAreas(t); if(!areas.length) return null;
+  if(t.tpl && t.frameW && (t.frameW!==frame.w||t.frameH!==frame.h)) return null;
+  const st=stateOf(t.id), first=Math.min(st.areaAt||0,areas.length-1); let best=null;
+  for(const i of [first,...areas.keys()].filter((v,n,arr)=>arr.indexOf(v)===n)){   // 지난번에 찾은 영역부터
+    const m=detectIn(t,source,areas[i],i); if(m&&(!best||m.score>best.score)) best=m;
+    if(m&&m.score>=t.threshold){ st.areaAt=i; break; }
+  }
+  return best;
+}
 // “남은시간” 글자 오른쪽의 숫자 영역을 원본 해상도로 잘라 읽기
 export function readTimer(source, p){
   const x0=Math.round(p.x+p.w*1.05), x1=Math.round(p.x+p.w*2.75), y0=Math.round(p.y), y1=Math.round(p.y+p.h*2.0);
